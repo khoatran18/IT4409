@@ -1,0 +1,76 @@
+import { prisma } from '../../lib/prisma';
+import type { ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
+import { HttpError } from '../../middleware/errorHandler';
+import { hashPassword } from '../auth/auth.service';
+import { ROLES, roleRank } from '../auth/permissions';
+
+const PUBLIC_FIELDS = { id: true, email: true, role: true, active: true, createdAt: true, updatedAt: true } as const;
+
+const forbidden = (message: string) => new HttpError(403, 'FORBIDDEN', message);
+
+function assertKnownRole(role: string) {
+  if (!ROLES.includes(role)) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
+      { path: 'role', message: `Role "${role}" không tồn tại, hợp lệ: ${ROLES.join(', ')}` },
+    ]);
+  }
+}
+
+/** Chỉ được gán role thấp hơn role của mình (số hạng lớn hơn) */
+function assertCanAssign(actor: AuthUser, role: string) {
+  assertKnownRole(role);
+  if (roleRank(role) <= roleRank(actor.role)) {
+    throw forbidden('Không thể gán role cao hơn hoặc bằng role của bạn');
+  }
+}
+
+/** Không tự thao tác trên mình và không thao tác trên tài khoản cùng cấp hoặc cao hơn */
+async function loadManageable(actor: AuthUser, id: string) {
+  const target = await prisma.user.findUnique({ where: { id }, select: PUBLIC_FIELDS });
+  if (!target) throw new HttpError(404, 'NOT_FOUND', 'Tài khoản không tồn tại');
+  if (target.id === actor.id) throw forbidden('Không thể tự đổi role hoặc khóa chính mình');
+  if (roleRank(target.role) <= roleRank(actor.role)) {
+    throw forbidden('Không thể thao tác trên tài khoản có role cao hơn hoặc bằng bạn');
+  }
+  return target;
+}
+
+export async function listUsers({ page, pageSize, q }: ListQuery) {
+  const where = q ? { email: { contains: q.toLowerCase() } } : {};
+  const [total, data] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      select: PUBLIC_FIELDS,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+  return { data, meta: { page, pageSize, total } };
+}
+
+export async function createUser(actor: AuthUser, input: { email: string; password: string; role: string }) {
+  assertCanAssign(actor, input.role);
+  return prisma.user.create({
+    data: { email: input.email, passwordHash: await hashPassword(input.password), role: input.role },
+    select: PUBLIC_FIELDS,
+  });
+}
+
+export async function setUserRole(actor: AuthUser, id: string, role: string) {
+  await loadManageable(actor, id);
+  assertCanAssign(actor, role);
+  return prisma.user.update({ where: { id }, data: { role }, select: PUBLIC_FIELDS });
+}
+
+/** Khóa tài khoản thì thu hồi luôn mọi refresh token của nó */
+export async function setUserStatus(actor: AuthUser, id: string, active: boolean) {
+  await loadManageable(actor, id);
+  const [user] = await prisma.$transaction([
+    prisma.user.update({ where: { id }, data: { active }, select: PUBLIC_FIELDS }),
+    ...(active ? [] : [prisma.refreshToken.deleteMany({ where: { userId: id } })]),
+  ]);
+  return user;
+}
