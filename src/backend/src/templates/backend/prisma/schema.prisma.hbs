@@ -6,19 +6,65 @@ generator client {
 datasource db {
   provider = "{{deploy.db.prismaProvider}}"
 }
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens RefreshToken[]
+{{#each entities}}
+{{#if ownerOnly}}
+  owned{{pascal}} {{pascal}}[] @relation("{{pascal}}_owner")
+{{/if}}
+{{/each}}
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
 {{#each entities}}
 
 model {{pascal}} {
   id        String   @id @default(uuid())
 {{#each fields}}
+{{#if ref}}
+  {{ref.idName}} String{{#unless required}}?{{/unless}}
+  {{name}} {{ref.pascal}}{{#unless required}}?{{/unless}} @relation("{{../pascal}}_{{name}}", fields: [{{ref.idName}}], references: [id], onDelete: Restrict)
+{{else}}
   {{name}} {{prismaField this}}{{#if unique}} @unique{{/if}}{{prismaDefault this}}
+{{/if}}
 {{/each}}
 {{#if ownerOnly}}
-  ownerId   String?
+  ownerId   String
+  owner     User     @relation("{{pascal}}_owner", fields: [ownerId], references: [id], onDelete: Restrict)
 {{/if}}
+{{#each (incomingRefs this)}}
+  {{reverse}} {{source.pascal}}[] @relation("{{relation}}")
+{{/each}}
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+{{#if ownerOnly}}
+  @@index([ownerId])
+{{/if}}
+{{#each (refFields this)}}
+  @@index([{{field.ref.idName}}])
+{{/each}}
   @@map("{{this.plural}}")
 }
 {{/each}}

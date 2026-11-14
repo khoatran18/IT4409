@@ -1,0 +1,27 @@
+import { env } from './config/env';
+import { prisma } from './lib/prisma';
+import { hashPassword } from './modules/auth/auth.service';
+
+/** Tạo admin đầu tiên từ ADMIN_EMAIL/ADMIN_PASSWORD; bỏ qua nếu đã có user, không bao giờ ghi đè mật khẩu */
+async function main() {
+  if ((await prisma.user.count()) > 0) {
+    console.log('Đã có tài khoản, bỏ qua seed admin');
+    return;
+  }
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = env;
+  if (!email || !password) {
+    console.warn('Chưa đặt ADMIN_EMAIL và ADMIN_PASSWORD nên chưa tạo admin');
+    return;
+  }
+  await prisma.user.create({
+    data: { email: email.trim().toLowerCase(), passwordHash: await hashPassword(password), role: 'admin' },
+  });
+  console.log('Đã tạo tài khoản admin', email);
+}
+
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

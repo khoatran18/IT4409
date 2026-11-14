@@ -25,7 +25,7 @@ Lần đầu build mất vài phút vì phải tải image và cài thư viện.
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Database; `DB_PASSWORD` đã được sinh ngẫu nhiên |
 | `DB_PORT` | Cổng database mở ra máy host (chỉ localhost) |
 | `JWT_SECRET`, `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | Ký token đăng nhập |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tài khoản admin đầu tiên |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tài khoản admin đầu tiên, chỉ được tạo khi chưa có user nào (đổi giá trị sau đó không đổi mật khẩu; dùng chức năng đổi mật khẩu) |
 | `FRONTEND_PORT` | Cổng truy cập ứng dụng (mặc định 8080) |
 | `RATE_LIMIT_PER_MIN` | Giới hạn số request mỗi phút cho mỗi IP |
 | `CORS_ORIGIN` | Chỉ cần khi frontend chạy ở origin khác |

@@ -1,0 +1,6 @@
+import type { AuthUser } from '../middleware/auth';
+
+/** Điều kiện lọc cho entity ownerOnly: admin thấy tất cả, role khác chỉ thấy bản ghi mình tạo */
+export function ownerScope(user: AuthUser): { ownerId?: string } {
+  return user.role === 'admin' ? {} : { ownerId: user.id };
+}
