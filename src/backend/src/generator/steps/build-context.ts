@@ -15,6 +15,15 @@ function pageComponentName(route: string, id: string): string {
   return `${base}Page`;
 }
 
+/** Field làm nhãn của entity: `displayField` khai báo, nếu không thì field string đầu tiên, cuối cùng là id */
+function displayFieldOf(entity: ProjectSchema['entities'][number]): string {
+  return (
+    entity.displayField ??
+    entity.fields.find((f) => f.type === 'string')?.name ??
+    'id'
+  );
+}
+
 function buildDeploy(
   database: ProjectSchema['meta']['database'],
   projectName: string,
@@ -69,6 +78,7 @@ export function buildContext(
   }));
 
   const kebabName = kebabCase(schema.meta.name) || 'app';
+  const entityByName = new Map(schema.entities.map((e) => [e.name, e]));
 
   return {
     project: {
@@ -83,14 +93,28 @@ export function buildContext(
       ...names[entity.name],
       name: entity.name,
       ownerOnly: entity.ownerOnly,
-      fields: entity.fields.map((field) => ({
-        name: field.name,
-        type: field.type,
-        required: field.required ?? false,
-        unique: field.unique ?? false,
-        options: field.options ?? [],
-        ...(field.default !== undefined ? { default: field.default } : {}),
-      })),
+      displayField: displayFieldOf(entity),
+      fields: entity.fields.map((field) => {
+        const target = field.entity ? entityByName.get(field.entity) : undefined;
+        return {
+          name: field.name,
+          type: field.type,
+          required: field.required ?? false,
+          unique: field.unique ?? false,
+          options: field.options ?? [],
+          ...(field.default !== undefined ? { default: field.default } : {}),
+          ...(field.type === 'ref' && target
+            ? {
+                ref: {
+                  ...names[target.name],
+                  name: target.name,
+                  displayField: displayFieldOf(target),
+                  idName: `${field.name}Id`,
+                },
+              }
+            : {}),
+        };
+      }),
       permissions: schema.permissions[entity.name] ?? {},
     })),
     pages,

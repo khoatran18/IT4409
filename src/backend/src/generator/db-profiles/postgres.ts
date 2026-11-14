@@ -30,6 +30,7 @@ export const postgres: DbProfile = {
     boolean: 'Boolean',
     date: 'DateTime',
     enum: 'String',
+    ref: 'String',
   },
   envDefaults: { DB_PORT: '5432' },
 };

@@ -1,5 +1,15 @@
 import { camelCase, kebabCase, pascalCase, plural } from './case';
-import { dotenv, json, prismaDefault, prismaField, zodExpr } from './field';
+import {
+  columnName,
+  dotenv,
+  incomingRefs,
+  json,
+  prismaDefault,
+  prismaField,
+  refFields,
+  usesOwnerScope,
+  zodExpr,
+} from './field';
 
 export const helpers = {
   pascalCase,
@@ -13,6 +23,10 @@ export const helpers = {
   dotenv,
   zodExpr,
   prismaDefault,
+  columnName,
+  refFields,
+  incomingRefs,
+  usesOwnerScope,
 };
 
 export { prismaField };

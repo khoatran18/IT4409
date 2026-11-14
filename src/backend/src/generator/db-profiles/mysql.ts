@@ -32,6 +32,7 @@ export const mysql: DbProfile = {
     boolean: 'Boolean',
     date: 'DateTime',
     enum: 'String',
+    ref: 'String',
   },
   envDefaults: { DB_PORT: '3306' },
 };
