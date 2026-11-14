@@ -81,6 +81,7 @@ export function checkProject(schema: ProjectSchema): ValidationReport {
   const roles = new Set(['admin', 'user', ...schema.roles]);
   checkRoles(schema, out);
   checkEntities(schema.entities, out);
+  checkRelations(schema.entities, out);
   checkPermissions(schema, roles, out);
   checkPages(schema, roles, out);
   checkWorkflows(schema, out);
@@ -153,6 +154,78 @@ function checkEntities(entities: Entity[], out: Collector) {
   });
 }
 
+/**
+ * Quan hệ nhiều-một. Tự tham chiếu (Category.parent -> Category) được phép nhưng phải không bắt buộc,
+ * vì bản ghi đầu tiên chưa có bản ghi nào để trỏ tới.
+ */
+function checkRelations(entities: Entity[], out: Collector) {
+  const byName = new Map(entities.map((e) => [e.name, e]));
+  entities.forEach((entity, i) => {
+    const base = `entities[${i}]`;
+    const names = new Set(entity.fields.map((f) => f.name.toLowerCase()));
+
+    if (entity.displayField !== undefined && entity.displayField !== 'id') {
+      const display = entity.fields.find((f) => f.name === entity.displayField);
+      if (!display || display.type === 'ref') {
+        out.error(
+          `${base}.displayField`,
+          'INVALID',
+          `displayField "${entity.displayField}" phải là field thường của ${entity.name}`,
+        );
+      }
+    }
+
+    entity.fields.forEach((field, j) => {
+      const path = `${base}.fields[${j}]`;
+      if (field.type !== 'ref') {
+        if (field.entity !== undefined) {
+          out.warn(
+            `${path}.entity`,
+            'INVALID',
+            `Field ${field.type} không dùng entity`,
+          );
+        }
+        return;
+      }
+      const target = field.entity;
+      if (target === undefined) return;
+      if ((RESERVED_ENTITY_NAMES as readonly string[]).includes(target)) {
+        out.error(
+          `${path}.entity`,
+          'INVALID',
+          `Không thể tham chiếu tới "${target}" của hệ thống`,
+        );
+      } else if (!byName.has(target)) {
+        out.error(
+          `${path}.entity`,
+          'UNKNOWN_REF',
+          `Entity "${target}" không tồn tại`,
+        );
+      } else if (target === entity.name && field.required) {
+        out.error(
+          `${path}.required`,
+          'INVALID',
+          `Field tự tham chiếu "${field.name}" không được bắt buộc`,
+        );
+      }
+      if (field.default !== undefined) {
+        out.error(
+          `${path}.default`,
+          'INVALID',
+          'Field ref không có giá trị mặc định',
+        );
+      }
+      if (names.has(`${field.name}Id`.toLowerCase())) {
+        out.error(
+          `${path}.name`,
+          'DUPLICATE',
+          `Cột khóa ngoại "${field.name}Id" trùng với một field khác của ${entity.name}`,
+        );
+      }
+    });
+  });
+}
+
 function checkField(field: Field, path: string, out: Collector) {
   if ((RESERVED_FIELD_NAMES as readonly string[]).includes(field.name)) {
     out.error(
@@ -201,7 +274,11 @@ function checkField(field: Field, path: string, out: Collector) {
     );
   }
 
-  if (field.default !== undefined && field.type !== 'enum') {
+  if (
+    field.default !== undefined &&
+    field.type !== 'enum' &&
+    field.type !== 'ref'
+  ) {
     const expected =
       field.type === 'number' || field.type === 'boolean'
         ? field.type

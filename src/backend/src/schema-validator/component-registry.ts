@@ -42,6 +42,7 @@ export const RESERVED_FIELD_NAMES = [
   'createdAt',
   'updatedAt',
   'ownerId',
+  'owner',
 ] as const;
 
 /** Tên entity sẽ trùng với bảng/model UserApp tự sinh (auth, tuần 4) */
