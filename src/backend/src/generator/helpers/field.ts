@@ -66,7 +66,7 @@ export function dotenv(value: string): string {
 
 /** Tên cột của field trong Prisma: field ref lưu ở cột khóa ngoại `<tên>Id` */
 export function columnName(field: FieldContext): string {
-  return field.name;
+  return field.ref?.idName ?? field.name;
 }
 
 /** Dữ liệu Handlebars gốc mà helper truy cập được qua `options.data.root` */

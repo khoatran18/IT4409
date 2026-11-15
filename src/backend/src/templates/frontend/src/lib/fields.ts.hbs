@@ -32,6 +32,8 @@ export function validate(fields: FieldMeta[], values: FormValues): Record<string
       if (field.required) errors[field.name] = 'Bắt buộc nhập'
     } else if (field.type === 'number' && Number.isNaN(Number(value))) {
       errors[field.name] = 'Phải là số'
+    } else if (field.type === 'enum' && !field.options.includes(value)) {
+      errors[field.name] = 'Giá trị không hợp lệ'
     }
   }
   return errors

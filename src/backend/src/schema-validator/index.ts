@@ -208,6 +208,9 @@ function checkRelations(entities: Entity[], out: Collector) {
           `Field tự tham chiếu "${field.name}" không được bắt buộc`,
         );
       }
+      if (field.unique) {
+        out.error(`${path}.unique`, 'INVALID', 'Field ref không hỗ trợ unique');
+      }
       if (field.default !== undefined) {
         out.error(
           `${path}.default`,

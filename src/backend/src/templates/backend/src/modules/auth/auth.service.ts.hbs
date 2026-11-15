@@ -54,7 +54,7 @@ export async function refresh(refreshToken: string) {
   const tokenHash = sha256(refreshToken);
   const stored = await prisma.refreshToken.findUnique({ where: { tokenHash }, include: { user: true } });
   const { count } = await prisma.refreshToken.deleteMany({ where: { tokenHash } });
-  if (!stored || count === 0 || stored.expiresAt < new Date()) {
+  if (!stored || count === 0 || stored.expiresAt < new Date() || !stored.user.active) {
     throw unauthenticated('Refresh token không hợp lệ hoặc đã hết hạn');
   }
   return issueTokens(stored.user);

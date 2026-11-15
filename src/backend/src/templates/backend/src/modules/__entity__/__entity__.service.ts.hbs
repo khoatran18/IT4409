@@ -137,6 +137,9 @@ export async function update{{entity.pascal}}(id: string, input: {{entity.pascal
   return {{#if (refFields entity)}}present(record){{else}}record{{/if}};
 }
 
-export async function delete{{entity.pascal}}(id: string, _user: AuthUser) {
+export async function delete{{entity.pascal}}(id: string, user: AuthUser) {
+{{#if entity.ownerOnly}}
+  await get{{entity.pascal}}(id, user);
+{{/if}}
   await prisma.{{entity.camel}}.delete({ where: { id } });
 }
