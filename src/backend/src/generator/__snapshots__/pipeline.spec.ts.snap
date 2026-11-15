@@ -59,16 +59,16 @@ Lần đầu build mất vài phút vì phải tải image và cài thư viện.
 
 ## Cấu hình (\`.env\`)
 
-| Biến                                              | Ý nghĩa                                         |
-| ------------------------------------------------- | ----------------------------------------------- |
-| \`DB_NAME\`, \`DB_USER\`, \`DB_PASSWORD\`               | Database; \`DB_PASSWORD\` đã được sinh ngẫu nhiên |
-| \`DB_PORT\`                                         | Cổng database mở ra máy host (chỉ localhost)    |
-| \`JWT_SECRET\`, \`JWT_ACCESS_TTL\`, \`JWT_REFRESH_TTL\` | Ký token đăng nhập                              |
-| \`ADMIN_EMAIL\`, \`ADMIN_PASSWORD\`                   | Tài khoản admin đầu tiên                        |
-| \`FRONTEND_PORT\`                                   | Cổng truy cập ứng dụng (mặc định 8080)          |
-| \`RATE_LIMIT_PER_MIN\`                              | Giới hạn số request mỗi phút cho mỗi IP         |
-| \`CORS_ORIGIN\`                                     | Chỉ cần khi frontend chạy ở origin khác         |
-| \`DATABASE_URL\`                                    | Chỉ đặt khi dùng database ngoài docker compose  |
+| Biến                                              | Ý nghĩa                                                                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| \`DB_NAME\`, \`DB_USER\`, \`DB_PASSWORD\`               | Database; \`DB_PASSWORD\` đã được sinh ngẫu nhiên                                                                                  |
+| \`DB_PORT\`                                         | Cổng database mở ra máy host (chỉ localhost)                                                                                     |
+| \`JWT_SECRET\`, \`JWT_ACCESS_TTL\`, \`JWT_REFRESH_TTL\` | Ký token đăng nhập                                                                                                               |
+| \`ADMIN_EMAIL\`, \`ADMIN_PASSWORD\`                   | Tài khoản admin đầu tiên, chỉ được tạo khi chưa có user nào (đổi giá trị sau đó không đổi mật khẩu; dùng chức năng đổi mật khẩu) |
+| \`FRONTEND_PORT\`                                   | Cổng truy cập ứng dụng (mặc định 8080)                                                                                           |
+| \`RATE_LIMIT_PER_MIN\`                              | Giới hạn số request mỗi phút cho mỗi IP                                                                                          |
+| \`CORS_ORIGIN\`                                     | Chỉ cần khi frontend chạy ở origin khác                                                                                          |
+| \`DATABASE_URL\`                                    | Chỉ đặt khi dùng database ngoài docker compose                                                                                   |
 
 Cổng bị chiếm: đổi \`FRONTEND_PORT\` hoặc \`DB_PORT\` trong \`.env\` rồi chạy lại.
 
@@ -104,6 +104,17 @@ DATABASE_URL=postgresql://app:app@localhost:5432/school-admin
 RATE_LIMIT_PER_MIN=100
 # Đặt số lớp proxy phía trước (ví dụ 1 khi chạy sau nginx) để rate limit lấy đúng IP client
 TRUST_PROXY=false
+
+# Chạy backend trực tiếp: đặt chuỗi ngẫu nhiên dài (secret thật nằm trong .env gốc, không đặt ở đây)
+JWT_SECRET=doi-gia-tri-nay-it-nhat-32-ky-tu-ngau-nhien
+JWT_ACCESS_TTL=15m
+JWT_REFRESH_TTL=7d
+# Giới hạn riêng cho đăng nhập, đăng ký và làm mới token (mỗi phút, mỗi IP)
+LOGIN_RATE_LIMIT_PER_MIN=10
+
+# Tài khoản admin đầu tiên, chỉ tạo khi bảng users còn trống (npm run db:seed)
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=doi-mat-khau-admin
 ",
     "path": "backend/.env.example",
   },
@@ -127,8 +138,9 @@ COPY prisma ./prisma
 COPY prisma.config.ts ./
 USER node
 EXPOSE 3000
-# Schema sinh ra chưa có thư mục migrations nên đồng bộ bằng db push (không tự xóa dữ liệu)
-CMD ["sh", "-c", "npx prisma db push && exec node dist/server.js"]
+# Schema sinh ra chưa có thư mục migrations nên đồng bộ bằng db push (không tự xóa dữ liệu),
+# rồi tạo admin đầu tiên nếu chưa có user nào, rồi mới chạy server
+CMD ["sh", "-c", "npx prisma db push && node dist/seed.js && exec node dist/server.js"]
 ",
     "path": "backend/Dockerfile",
   },
@@ -141,19 +153,23 @@ CMD ["sh", "-c", "npx prisma db push && exec node dist/server.js"]
     "build": "prisma generate && tsc",
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
-    "db:push": "prisma db push"
+    "db:push": "prisma db push",
+    "db:seed": "node dist/seed.js"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^17.0.0",
     "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
     "pg": "^8.16.0",
     "prisma": "^7.10.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.15.0",
     "typescript": "^5.9.0"
@@ -183,6 +199,32 @@ datasource db {
   provider = "postgresql"
 }
 
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
 model Student {
   id        String   @id @default(uuid())
   name String
@@ -200,9 +242,13 @@ model Student {
     "content": "import express from 'express';
 import { env, trustProxySetting } from './config/env';
 import { prisma } from './lib/prisma';
+import { authenticate } from './middleware/auth';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { logger } from './middleware/logger';
 import { rateLimit } from './middleware/rateLimit';
+import { requireAdmin } from './middleware/rbac';
+import { authRouter } from './modules/auth/auth.routes';
+import { usersRouter } from './modules/users/users.routes';
 import { studentRouter } from './modules/student/student.routes';
 
 export function createApp() {
@@ -222,8 +268,11 @@ export function createApp() {
 
   app.use(rateLimit(env.RATE_LIMIT_PER_MIN));
   app.use(express.json());
-  // Tuần 4: gắn middleware đăng nhập (parse token) ngay đây; phân quyền gắn trong từng router.
-  app.use('/api/students', studentRouter);
+
+  // Thứ tự lớp: logger, rateLimit, auth, rbac (authorize gắn trong từng router)
+  app.use('/api/auth', authRouter);
+  app.use('/api/users', authenticate, requireAdmin, usersRouter);
+  app.use('/api/students', authenticate, studentRouter);
 
   app.use(notFound);
   app.use(errorHandler);
@@ -236,11 +285,19 @@ export function createApp() {
     "content": "import 'dotenv/config';
 import { z } from 'zod';
 
+const ttl = z.string().regex(/^\\d+[smhd]$/, 'Dạng 15m, 12h, 7d');
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().default(3000),
   DATABASE_URL: z.string().min(1),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(100),
   TRUST_PROXY: z.string().default('false'),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET cần ít nhất 32 ký tự'),
+  JWT_ACCESS_TTL: ttl.default('15m'),
+  JWT_REFRESH_TTL: ttl.default('7d'),
+  LOGIN_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(10),
+  ADMIN_EMAIL: z.string().optional(),
+  ADMIN_PASSWORD: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -258,6 +315,14 @@ export function trustProxySetting(value: string): boolean | number | string {
   if (value === 'true') return true;
   if (value === 'false' || value === '') return false;
   return /^\\d+$/.test(value) ? Number(value) : value;
+}
+
+const TTL_UNIT_SECONDS = { s: 1, m: 60, h: 3600, d: 86400 } as const;
+
+/** "15m" thành số giây; chuỗi đã được envSchema kiểm tra dạng */
+export function ttlSeconds(value: string): number {
+  const unit = value.slice(-1) as keyof typeof TTL_UNIT_SECONDS;
+  return Number(value.slice(0, -1)) * TTL_UNIT_SECONDS[unit];
 }
 ",
     "path": "backend/src/config/env.ts",
@@ -331,6 +396,85 @@ export function parseSort(
 }
 ",
     "path": "backend/src/lib/query.ts",
+  },
+  {
+    "content": "import type { AuthUser } from '../middleware/auth';
+
+/** Điều kiện lọc cho entity ownerOnly: admin thấy tất cả, role khác chỉ thấy bản ghi mình tạo */
+export function ownerScope(user: AuthUser): { ownerId?: string } {
+  return user.role === 'admin' ? {} : { ownerId: user.id };
+}
+",
+    "path": "backend/src/lib/scope.ts",
+  },
+  {
+    "content": "import type { NextFunction, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env';
+import { prisma } from '../lib/prisma';
+import { HttpError } from './errorHandler';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+declare module 'express-serve-static-core' {
+  interface Request {
+    user?: AuthUser;
+  }
+}
+
+export const unauthenticated = (message = 'Cần đăng nhập') =>
+  new HttpError(401, 'UNAUTHENTICATED', message);
+
+export function signAccessToken(
+  user: AuthUser,
+  expiresInSeconds: number,
+): string {
+  return jwt.sign({ role: user.role }, env.JWT_SECRET, {
+    subject: user.id,
+    expiresIn: expiresInSeconds,
+  });
+}
+
+function verifyAccessToken(token: string): string {
+  try {
+    const payload = jwt.verify(token, env.JWT_SECRET, {
+      algorithms: ['HS256'],
+    });
+    if (typeof payload.sub === 'string') return payload.sub;
+  } catch {
+    // hết hạn hoặc sai chữ ký
+  }
+  throw unauthenticated('Token không hợp lệ hoặc đã hết hạn');
+}
+
+/** Xác thực Bearer token, nạp lại user từ DB để role mới và việc khóa tài khoản có hiệu lực ngay */
+export async function authenticate(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+) {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) throw unauthenticated();
+  const user = await prisma.user.findUnique({
+    where: { id: verifyAccessToken(header.slice('Bearer '.length)) },
+    select: { id: true, email: true, role: true, active: true },
+  });
+  if (!user?.active) throw unauthenticated('Tài khoản không còn hiệu lực');
+  req.user = { id: user.id, email: user.email, role: user.role };
+  next();
+}
+
+/** User của request; chỉ gọi ở route đã đi qua authenticate */
+export function currentUser(req: Request): AuthUser {
+  if (!req.user) throw unauthenticated();
+  return req.user;
+}
+",
+    "path": "backend/src/middleware/auth.ts",
   },
   {
     "content": "import type { NextFunction, Request, Response } from 'express';
@@ -415,6 +559,14 @@ export function errorHandler(
         ),
       );
     }
+    if (err.code === 'P2003') {
+      return send(
+        res,
+        409,
+        'CONFLICT',
+        'Bản ghi đang được tham chiếu hoặc tham chiếu tới bản ghi không tồn tại',
+      );
+    }
     if (err.code === 'P2025') {
       return send(res, 404, 'NOT_FOUND', 'Không tìm thấy bản ghi');
     }
@@ -493,6 +645,30 @@ export function rateLimit(limit: number) {
   },
   {
     "content": "import type { NextFunction, Request, Response } from 'express';
+import { can, type Action } from '../modules/auth/permissions';
+import { currentUser } from './auth';
+import { HttpError } from './errorHandler';
+
+const forbidden = () =>
+  new HttpError(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này');
+
+/** Cho qua nếu role của user có quyền \`action\` trên \`entity\` theo ma trận quyền; admin luôn được */
+export function authorize(entity: string, action: Action) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!can(currentUser(req).role, entity, action)) throw forbidden();
+    next();
+  };
+}
+
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  if (currentUser(req).role !== 'admin') throw forbidden();
+  next();
+}
+",
+    "path": "backend/src/middleware/rbac.ts",
+  },
+  {
+    "content": "import type { NextFunction, Request, Response } from 'express';
 import type { ZodType } from 'zod';
 import { HttpError } from './errorHandler';
 
@@ -519,28 +695,280 @@ export function validateBody(schema: ZodType) {
     "path": "backend/src/middleware/validate.ts",
   },
   {
+    "content": "import { Router, type Request, type Response } from 'express';
+import { authenticate, currentUser } from '../../middleware/auth';
+import { env } from '../../config/env';
+import { rateLimit } from '../../middleware/rateLimit';
+import { validateBody } from '../../middleware/validate';
+import * as schema from './auth.schema';
+import * as service from './auth.service';
+
+export const authRouter = Router();
+
+// Đăng nhập, đăng ký, làm mới token dùng giới hạn chặt hơn giới hạn chung
+const strictLimit = rateLimit(env.LOGIN_RATE_LIMIT_PER_MIN);
+
+authRouter.post(
+  '/login',
+  strictLimit,
+  validateBody(schema.loginSchema),
+  async (req: Request, res: Response) => {
+    res.json({ data: await service.login(req.body.email, req.body.password) });
+  },
+);
+
+authRouter.post(
+  '/refresh',
+  strictLimit,
+  validateBody(schema.refreshSchema),
+  async (req: Request, res: Response) => {
+    res.json({ data: await service.refresh(req.body.refreshToken) });
+  },
+);
+
+authRouter.post(
+  '/logout',
+  authenticate,
+  validateBody(schema.logoutSchema),
+  async (req: Request, res: Response) => {
+    await service.logout(currentUser(req).id, req.body.refreshToken);
+    res.status(204).end();
+  },
+);
+
+authRouter.get('/me', authenticate, (req: Request, res: Response) => {
+  res.json({ data: currentUser(req) });
+});
+
+authRouter.post(
+  '/change-password',
+  authenticate,
+  validateBody(schema.changePasswordSchema),
+  async (req: Request, res: Response) => {
+    await service.changePassword(
+      currentUser(req).id,
+      req.body.currentPassword,
+      req.body.newPassword,
+    );
+    res.status(204).end();
+  },
+);
+",
+    "path": "backend/src/modules/auth/auth.routes.ts",
+  },
+  {
+    "content": "import { z } from 'zod';
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email('Email không đúng định dạng'));
+
+// bcrypt chỉ dùng 72 byte đầu của mật khẩu
+export const passwordSchema = z
+  .string()
+  .min(8, 'Mật khẩu cần ít nhất 8 ký tự')
+  .max(72, 'Mật khẩu tối đa 72 ký tự');
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1),
+});
+
+export const registerSchema = z.object({
+  email: emailSchema,
+  password: passwordSchema,
+});
+
+export const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
+export const logoutSchema = z.object({
+  refreshToken: z.string().min(1).optional(),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: passwordSchema,
+});
+",
+    "path": "backend/src/modules/auth/auth.schema.ts",
+  },
+  {
+    "content": "import { compare, hash, hashSync } from 'bcryptjs';
+import { createHash, randomBytes } from 'node:crypto';
+import { env, ttlSeconds } from '../../config/env';
+import { prisma } from '../../lib/prisma';
+import {
+  signAccessToken,
+  unauthenticated,
+  type AuthUser,
+} from '../../middleware/auth';
+import { HttpError } from '../../middleware/errorHandler';
+
+const BCRYPT_COST = 10;
+// So khớp với hash giả khi email không tồn tại để thời gian phản hồi không lộ email nào có trong hệ thống
+const DUMMY_HASH = hashSync('khong-ai-dung-mat-khau-nay', BCRYPT_COST);
+
+const sha256 = (value: string) =>
+  createHash('sha256').update(value).digest('hex');
+const toAuthUser = ({ id, email, role }: AuthUser): AuthUser => ({
+  id,
+  email,
+  role,
+});
+
+export const hashPassword = (password: string) => hash(password, BCRYPT_COST);
+
+/** Refresh token là chuỗi ngẫu nhiên; DB chỉ giữ hash nên lộ DB cũng không dùng lại được */
+async function issueTokens(user: AuthUser) {
+  const refreshToken = randomBytes(32).toString('base64url');
+  await prisma.refreshToken.create({
+    data: {
+      tokenHash: sha256(refreshToken),
+      userId: user.id,
+      expiresAt: new Date(Date.now() + ttlSeconds(env.JWT_REFRESH_TTL) * 1000),
+    },
+  });
+  await prisma.refreshToken.deleteMany({
+    where: { userId: user.id, expiresAt: { lt: new Date() } },
+  });
+  return {
+    accessToken: signAccessToken(user, ttlSeconds(env.JWT_ACCESS_TTL)),
+    refreshToken,
+    user: toAuthUser(user),
+  };
+}
+
+export async function login(email: string, password: string) {
+  const user = await prisma.user.findUnique({ where: { email } });
+  const matches = await compare(password, user?.passwordHash ?? DUMMY_HASH);
+  if (!user || !matches)
+    throw unauthenticated('Email hoặc mật khẩu không đúng');
+  if (!user.active)
+    throw new HttpError(403, 'FORBIDDEN', 'Tài khoản đã bị khóa');
+  return issueTokens(user);
+}
+
+/** Xoay vòng: token cũ bị xóa ngay nên dùng lại lần hai sẽ bị từ chối */
+export async function refresh(refreshToken: string) {
+  const tokenHash = sha256(refreshToken);
+  const stored = await prisma.refreshToken.findUnique({
+    where: { tokenHash },
+    include: { user: true },
+  });
+  const { count } = await prisma.refreshToken.deleteMany({
+    where: { tokenHash },
+  });
+  if (
+    !stored ||
+    count === 0 ||
+    stored.expiresAt < new Date() ||
+    !stored.user.active
+  ) {
+    throw unauthenticated('Refresh token không hợp lệ hoặc đã hết hạn');
+  }
+  return issueTokens(stored.user);
+}
+
+/** Thu hồi một refresh token, hoặc toàn bộ phiên của user nếu không truyền token */
+export async function logout(userId: string, refreshToken?: string) {
+  await prisma.refreshToken.deleteMany({
+    where: {
+      userId,
+      ...(refreshToken ? { tokenHash: sha256(refreshToken) } : {}),
+    },
+  });
+}
+
+export async function changePassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  if (!(await compare(currentPassword, user.passwordHash))) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
+      { path: 'currentPassword', message: 'Mật khẩu hiện tại không đúng' },
+    ]);
+  }
+  await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: await hashPassword(newPassword) },
+  });
+  await prisma.refreshToken.deleteMany({ where: { userId } });
+}
+",
+    "path": "backend/src/modules/auth/auth.service.ts",
+  },
+  {
+    "content": "export type Action = 'create' | 'read' | 'update' | 'delete';
+
+const ACTION_CODES: Record<Action, string> = {
+  create: 'C',
+  read: 'R',
+  update: 'U',
+  delete: 'D',
+};
+
+/** Thứ bậc role từ cao xuống thấp */
+export const ROLES = ['admin', 'user'];
+
+/** Ma trận quyền sinh từ schema: entity -> role -> chuỗi con của "CRUD" */
+const PERMISSIONS: Record<string, Record<string, string>> = {
+  Student: { admin: 'CRUD', user: 'R' },
+};
+
+/** Chỉ số càng nhỏ càng cao quyền; role không còn trong schema coi như thấp nhất */
+export function roleRank(role: string): number {
+  const index = ROLES.indexOf(role);
+  return index === -1 ? ROLES.length : index;
+}
+
+/** Admin luôn đủ quyền; role không có trong ma trận hoặc không tồn tại thì không có quyền nào */
+export function can(role: string, entity: string, action: Action): boolean {
+  if (role === 'admin') return true;
+  return (PERMISSIONS[entity]?.[role] ?? '').includes(ACTION_CODES[action]);
+}
+",
+    "path": "backend/src/modules/auth/permissions.ts",
+  },
+  {
     "content": "import type { Request, Response } from 'express';
 import { parseListQuery } from '../../lib/query';
+import { currentUser } from '../../middleware/auth';
 import * as service from './student.service';
 
 export async function list(req: Request, res: Response) {
-  res.json(await service.listStudent(parseListQuery(req.query)));
+  res.json(
+    await service.listStudent(parseListQuery(req.query), currentUser(req)),
+  );
 }
 
 export async function get(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.getStudent(req.params.id) });
+  res.json({ data: await service.getStudent(req.params.id, currentUser(req)) });
 }
 
 export async function create(req: Request, res: Response) {
-  res.status(201).json({ data: await service.createStudent(req.body) });
+  res
+    .status(201)
+    .json({ data: await service.createStudent(req.body, currentUser(req)) });
 }
 
 export async function update(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.updateStudent(req.params.id, req.body) });
+  res.json({
+    data: await service.updateStudent(
+      req.params.id,
+      req.body,
+      currentUser(req),
+    ),
+  });
 }
 
 export async function remove(req: Request<{ id: string }>, res: Response) {
-  await service.deleteStudent(req.params.id);
+  await service.deleteStudent(req.params.id, currentUser(req));
   res.status(204).end();
 }
 ",
@@ -548,25 +976,35 @@ export async function remove(req: Request<{ id: string }>, res: Response) {
   },
   {
     "content": "import { Router } from 'express';
+import { authorize } from '../../middleware/rbac';
 import { validateBody } from '../../middleware/validate';
 import * as controller from './student.controller';
 import { studentInputSchema } from './student.schema';
 
 export const studentRouter = Router();
 
-// Tuần 4: thêm authorize('Student', 'R' | 'C' | 'U' | 'D') trước từng handler.
-studentRouter.get('/', controller.list);
-studentRouter.get('/:id', controller.get);
-studentRouter.post('/', validateBody(studentInputSchema), controller.create);
-studentRouter.put('/:id', validateBody(studentInputSchema), controller.update);
-studentRouter.delete('/:id', controller.remove);
+studentRouter.get('/', authorize('Student', 'read'), controller.list);
+studentRouter.get('/:id', authorize('Student', 'read'), controller.get);
+studentRouter.post(
+  '/',
+  authorize('Student', 'create'),
+  validateBody(studentInputSchema),
+  controller.create,
+);
+studentRouter.put(
+  '/:id',
+  authorize('Student', 'update'),
+  validateBody(studentInputSchema),
+  controller.update,
+);
+studentRouter.delete('/:id', authorize('Student', 'delete'), controller.remove);
 ",
     "path": "backend/src/modules/student/student.routes.ts",
   },
   {
     "content": "import { z } from 'zod';
 
-/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt do server quản lý nên bị bỏ qua */
+/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt, ownerId do server quản lý nên bị bỏ qua. Field ref gửi bằng \`<tên>Id\` */
 export const studentInputSchema = z.object({
   name: z.string().min(1).max(255),
   email: z.string().max(255).nullish(),
@@ -582,6 +1020,7 @@ export type StudentInput = z.infer<typeof studentInputSchema>;
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
 import { parseSort, type ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
 import type { StudentInput } from './student.schema';
 
 const SORTABLE = [
@@ -595,8 +1034,11 @@ const SORTABLE = [
 
 const SEARCHABLE = ['name', 'email'] as const;
 
-export async function listStudent({ page, pageSize, sort, q }: ListQuery) {
-  const where = (
+export async function listStudent(
+  { page, pageSize, sort, q }: ListQuery,
+  user: AuthUser,
+) {
+  const search = (
     q && SEARCHABLE.length > 0
       ? {
           OR: SEARCHABLE.map((field) => ({
@@ -605,7 +1047,8 @@ export async function listStudent({ page, pageSize, sort, q }: ListQuery) {
         }
       : {}
   ) as Prisma.StudentWhereInput;
-  const [total, data] = await Promise.all([
+  const where: Prisma.StudentWhereInput = { ...search };
+  const [total, rows] = await Promise.all([
     prisma.student.count({ where }),
     prisma.student.findMany({
       where,
@@ -614,17 +1057,22 @@ export async function listStudent({ page, pageSize, sort, q }: ListQuery) {
       take: pageSize,
     }),
   ]);
-  return { data, meta: { page, pageSize, total } };
+  return { data: rows, meta: { page, pageSize, total } };
 }
 
-export async function getStudent(id: string) {
-  const record = await prisma.student.findUnique({ where: { id } });
+export async function getStudent(id: string, user: AuthUser) {
+  const record = await prisma.student.findFirst({
+    where: { id },
+  });
   if (!record) throw new HttpError(404, 'NOT_FOUND', 'Student không tồn tại');
   return record;
 }
 
-export function createStudent(input: StudentInput) {
-  return prisma.student.create({ data: input });
+export async function createStudent(input: StudentInput, user: AuthUser) {
+  const record = await prisma.student.create({
+    data: input,
+  });
+  return record;
 }
 
 /** Cập nhật toàn bộ: field tùy chọn không gửi sẽ về null */
@@ -633,18 +1081,249 @@ const CLEARED = {
   age: null,
 };
 
-export function updateStudent(id: string, input: StudentInput) {
-  return prisma.student.update({
+export async function updateStudent(
+  id: string,
+  input: StudentInput,
+  user: AuthUser,
+) {
+  const record = await prisma.student.update({
     where: { id },
     data: { ...CLEARED, ...input },
   });
+  return record;
 }
 
-export async function deleteStudent(id: string) {
+export async function deleteStudent(id: string, user: AuthUser) {
   await prisma.student.delete({ where: { id } });
 }
 ",
     "path": "backend/src/modules/student/student.service.ts",
+  },
+  {
+    "content": "import { Router, type Request, type Response } from 'express';
+import { parseListQuery } from '../../lib/query';
+import { currentUser } from '../../middleware/auth';
+import { validateBody } from '../../middleware/validate';
+import * as schema from './users.schema';
+import * as service from './users.service';
+
+export const usersRouter = Router();
+
+usersRouter.get('/', async (req: Request, res: Response) => {
+  res.json(await service.listUsers(parseListQuery(req.query)));
+});
+
+usersRouter.post(
+  '/',
+  validateBody(schema.createUserSchema),
+  async (req: Request, res: Response) => {
+    res
+      .status(201)
+      .json({ data: await service.createUser(currentUser(req), req.body) });
+  },
+);
+
+usersRouter.put(
+  '/:id/role',
+  validateBody(schema.setRoleSchema),
+  async (req: Request<{ id: string }>, res: Response) => {
+    res.json({
+      data: await service.setUserRole(
+        currentUser(req),
+        req.params.id,
+        req.body.role,
+      ),
+    });
+  },
+);
+
+usersRouter.put(
+  '/:id/status',
+  validateBody(schema.setStatusSchema),
+  async (req: Request<{ id: string }>, res: Response) => {
+    res.json({
+      data: await service.setUserStatus(
+        currentUser(req),
+        req.params.id,
+        req.body.active,
+      ),
+    });
+  },
+);
+",
+    "path": "backend/src/modules/users/users.routes.ts",
+  },
+  {
+    "content": "import { z } from 'zod';
+import { emailSchema, passwordSchema } from '../auth/auth.schema';
+
+export const createUserSchema = z.object({
+  email: emailSchema,
+  password: passwordSchema,
+  role: z.string().min(1),
+});
+
+export const setRoleSchema = z.object({
+  role: z.string().min(1),
+});
+
+export const setStatusSchema = z.object({
+  active: z.boolean(),
+});
+",
+    "path": "backend/src/modules/users/users.schema.ts",
+  },
+  {
+    "content": "import { prisma } from '../../lib/prisma';
+import type { ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
+import { HttpError } from '../../middleware/errorHandler';
+import { hashPassword } from '../auth/auth.service';
+import { ROLES, roleRank } from '../auth/permissions';
+
+const PUBLIC_FIELDS = {
+  id: true,
+  email: true,
+  role: true,
+  active: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const forbidden = (message: string) => new HttpError(403, 'FORBIDDEN', message);
+
+function assertKnownRole(role: string) {
+  if (!ROLES.includes(role)) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
+      {
+        path: 'role',
+        message: \`Role "\${role}" không tồn tại, hợp lệ: \${ROLES.join(', ')}\`,
+      },
+    ]);
+  }
+}
+
+/** Chỉ được gán role thấp hơn role của mình (số hạng lớn hơn) */
+function assertCanAssign(actor: AuthUser, role: string) {
+  assertKnownRole(role);
+  if (roleRank(role) <= roleRank(actor.role)) {
+    throw forbidden('Không thể gán role cao hơn hoặc bằng role của bạn');
+  }
+}
+
+/** Không tự thao tác trên mình và không thao tác trên tài khoản cùng cấp hoặc cao hơn */
+async function loadManageable(actor: AuthUser, id: string) {
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: PUBLIC_FIELDS,
+  });
+  if (!target) throw new HttpError(404, 'NOT_FOUND', 'Tài khoản không tồn tại');
+  if (target.id === actor.id)
+    throw forbidden('Không thể tự đổi role hoặc khóa chính mình');
+  if (roleRank(target.role) <= roleRank(actor.role)) {
+    throw forbidden(
+      'Không thể thao tác trên tài khoản có role cao hơn hoặc bằng bạn',
+    );
+  }
+  return target;
+}
+
+export async function listUsers({ page, pageSize, q }: ListQuery) {
+  const where = q ? { email: { contains: q.toLowerCase() } } : {};
+  const [total, data] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      select: PUBLIC_FIELDS,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+  return { data, meta: { page, pageSize, total } };
+}
+
+export async function createUser(
+  actor: AuthUser,
+  input: { email: string; password: string; role: string },
+) {
+  assertCanAssign(actor, input.role);
+  return prisma.user.create({
+    data: {
+      email: input.email,
+      passwordHash: await hashPassword(input.password),
+      role: input.role,
+    },
+    select: PUBLIC_FIELDS,
+  });
+}
+
+export async function setUserRole(actor: AuthUser, id: string, role: string) {
+  await loadManageable(actor, id);
+  assertCanAssign(actor, role);
+  return prisma.user.update({
+    where: { id },
+    data: { role },
+    select: PUBLIC_FIELDS,
+  });
+}
+
+/** Khóa tài khoản thì thu hồi luôn mọi refresh token của nó */
+export async function setUserStatus(
+  actor: AuthUser,
+  id: string,
+  active: boolean,
+) {
+  await loadManageable(actor, id);
+  const [user] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id },
+      data: { active },
+      select: PUBLIC_FIELDS,
+    }),
+    ...(active
+      ? []
+      : [prisma.refreshToken.deleteMany({ where: { userId: id } })]),
+  ]);
+  return user;
+}
+",
+    "path": "backend/src/modules/users/users.service.ts",
+  },
+  {
+    "content": "import { env } from './config/env';
+import { prisma } from './lib/prisma';
+import { hashPassword } from './modules/auth/auth.service';
+
+/** Tạo admin đầu tiên từ ADMIN_EMAIL/ADMIN_PASSWORD; bỏ qua nếu đã có user, không bao giờ ghi đè mật khẩu */
+async function main() {
+  if ((await prisma.user.count()) > 0) {
+    console.log('Đã có tài khoản, bỏ qua seed admin');
+    return;
+  }
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = env;
+  if (!email || !password) {
+    console.warn('Chưa đặt ADMIN_EMAIL và ADMIN_PASSWORD nên chưa tạo admin');
+    return;
+  }
+  await prisma.user.create({
+    data: {
+      email: email.trim().toLowerCase(),
+      passwordHash: await hashPassword(password),
+      role: 'admin',
+    },
+  });
+  console.log('Đã tạo tài khoản admin', email);
+}
+
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());
+",
+    "path": "backend/src/seed.ts",
   },
   {
     "content": "import { createApp } from './app';
@@ -744,10 +1423,22 @@ volumes:
     "path": "docker-compose.yml",
   },
   {
+    "content": "node_modules
+dist
+.env
+.env.*
+.git
+Dockerfile
+.dockerignore
+*.log
+",
+    "path": "frontend/.dockerignore",
+  },
+  {
     "content": "FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm install --no-audit --no-fund
 COPY . .
 RUN npm run build
 
@@ -777,13 +1468,48 @@ EXPOSE 80
   {
     "content": "server {
   listen 80;
+  server_name _;
   root /usr/share/nginx/html;
   index index.html;
+  client_max_body_size 10m;
+
+  gzip on;
+  gzip_vary on;
+  gzip_min_length 1024;
+  gzip_types text/plain text/css text/javascript application/javascript application/json image/svg+xml;
+
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "SAMEORIGIN" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+  # Docker DNS; phân giải backend lúc có request để nginx vẫn khởi động khi backend chưa sẵn sàng
+  resolver 127.0.0.11 valid=10s;
 
   location /api/ {
-    proxy_pass http://backend:3000;
+    set $backend http://backend:3000;
+    proxy_pass $backend;
+    proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+
+  # File build có hash trong tên nên cache lâu được
+  location /assets/ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  }
+
+  # index.html trỏ tới file build mới nhất nên không được cache
+  location = /index.html {
+    add_header Cache-Control "no-cache, no-store, must-revalidate";
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
   }
 
   location / {
@@ -822,16 +1548,35 @@ EXPOSE 80
     "path": "frontend/package.json",
   },
   {
-    "content": "import { Navigate, Route, Routes } from 'react-router-dom';
+    "content": "import type { ReactElement } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import LoginPage from './auth/LoginPage';
 import ProtectedRoute from './auth/ProtectedRoute';
 import AppLayout from './layout/AppLayout';
 import PagePlaceholder from './pages/PagePlaceholder';
+import { isReserved } from './routes';
+import StudentList from './pages/student/ListPage';
+import StudentForm from './pages/student/FormPage';
+import StudentDetail from './pages/student/DetailPage';
 
 function StudentsPage() {
   return <PagePlaceholder title="Sinh viên" />;
 }
+
+interface CustomPage {
+  route: string;
+  requireRole: string[];
+  element: ReactElement;
+}
+
+const customPages: CustomPage[] = [
+  {
+    route: '/students',
+    requireRole: ['admin', 'user'],
+    element: <StudentsPage />,
+  },
+].filter((page) => !isReserved(page.route));
 
 export default function App() {
   return (
@@ -849,11 +1594,46 @@ export default function App() {
           <Route
             path="/students"
             element={
-              <ProtectedRoute requireRole={['admin', 'user']}>
-                <StudentsPage />
+              <ProtectedRoute entity="Student" action="read">
+                <StudentList />
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/students/new"
+            element={
+              <ProtectedRoute entity="Student" action="create">
+                <StudentForm />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/students/:id"
+            element={
+              <ProtectedRoute entity="Student" action="read">
+                <StudentDetail />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/students/:id/edit"
+            element={
+              <ProtectedRoute entity="Student" action="update">
+                <StudentForm />
+              </ProtectedRoute>
+            }
+          />
+          {customPages.map((page) => (
+            <Route
+              key={page.route}
+              path={page.route}
+              element={
+                <ProtectedRoute requireRole={page.requireRole}>
+                  {page.element}
+                </ProtectedRoute>
+              }
+            />
+          ))}
           <Route path="*" element={<PagePlaceholder title="404" />} />
         </Route>
       </Routes>
@@ -915,6 +1695,108 @@ api.interceptors.response.use(
     "path": "frontend/src/api/client.ts",
   },
   {
+    "content": "import axios from 'axios';
+
+export interface ApiErrorInfo {
+  status?: number;
+  code?: string;
+  message: string;
+  /** Lỗi theo field, lấy từ \`error.details\` (422 và 409) */
+  fields: Record<string, string>;
+}
+
+interface ErrorBody {
+  error?: {
+    code?: string;
+    message?: string;
+    details?: Array<{ path?: string; message?: string }>;
+  };
+}
+
+export function parseApiError(error: unknown): ApiErrorInfo {
+  if (!axios.isAxiosError<ErrorBody>(error)) {
+    return { message: 'Đã xảy ra lỗi không xác định', fields: {} };
+  }
+  const body = error.response?.data?.error;
+  if (!error.response)
+    return { message: 'Không kết nối được máy chủ', fields: {} };
+
+  const fields: Record<string, string> = {};
+  for (const detail of body?.details ?? []) {
+    if (detail.path && detail.message) fields[detail.path] = detail.message;
+  }
+  return {
+    status: error.response.status,
+    code: body?.code,
+    message: body?.message ?? \`Lỗi \${error.response.status}\`,
+    fields,
+  };
+}
+
+export function errorMessage(error: unknown): string {
+  return parseApiError(error).message;
+}
+",
+    "path": "frontend/src/api/errors.ts",
+  },
+  {
+    "content": "import type { Student, StudentInput } from '../types/student';
+import { api } from './client';
+import type { ListParams, ListResult } from './types';
+
+const BASE = '/students';
+
+export const studentApi = {
+  async list(params: ListParams = {}): Promise<ListResult<Student>> {
+    const res = await api.get<ListResult<Student>>(BASE, { params });
+    return res.data;
+  },
+
+  async get(id: string): Promise<Student> {
+    const res = await api.get<{ data: Student }>(\`\${BASE}/\${id}\`);
+    return res.data.data;
+  },
+
+  async create(input: StudentInput): Promise<Student> {
+    const res = await api.post<{ data: Student }>(BASE, input);
+    return res.data.data;
+  },
+
+  async update(id: string, input: StudentInput): Promise<Student> {
+    const res = await api.put<{ data: Student }>(\`\${BASE}/\${id}\`, input);
+    return res.data.data;
+  },
+
+  async remove(id: string): Promise<void> {
+    await api.delete(\`\${BASE}/\${id}\`);
+  },
+};
+",
+    "path": "frontend/src/api/student.api.ts",
+  },
+  {
+    "content": "export interface ListParams {
+  page?: number;
+  pageSize?: number;
+  /** Ví dụ \`name:asc\` */
+  sort?: string;
+  q?: string;
+}
+
+export interface ListMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface ListResult<T> {
+  data: T[];
+  meta: ListMeta;
+}
+",
+    "path": "frontend/src/api/types.ts",
+  },
+  {
     "content": "import {
   createContext,
   useCallback,
@@ -938,9 +1820,25 @@ export interface AuthUser {
   role: string;
 }
 
+const ACTION_CODES = {
+  create: 'C',
+  read: 'R',
+  update: 'U',
+  delete: 'D',
+} as const;
+
+export type EntityAction = keyof typeof ACTION_CODES;
+
+/** Ma trận quyền sinh từ schema: entity -> role -> chuỗi con của "CRUD" */
+const PERMISSIONS: Record<string, Record<string, string>> = {
+  Student: { admin: 'CRUD', user: 'R' },
+};
+
 interface AuthState {
   user: AuthUser | null;
   loading: boolean;
+  /** Quyền của role hiện tại trên entity; admin luôn được phép */
+  can: (entity: string, action: EntityAction) => boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
 }
@@ -972,9 +1870,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, [logout]);
 
+  const can = useCallback(
+    (entity: string, action: EntityAction) => {
+      if (!user) return false;
+      if (user.role === 'admin') return true;
+      return (PERMISSIONS[entity]?.[user.role] ?? '').includes(
+        ACTION_CODES[action],
+      );
+    },
+    [user],
+  );
+
   const value = useMemo(
-    () => ({ user, loading, login, logout }),
-    [user, loading, login, logout],
+    () => ({ user, loading, can, login, logout }),
+    [user, loading, can, login, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -1047,21 +1956,26 @@ export default function LoginPage() {
   {
     "content": "import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from './AuthContext';
+import { useAuth, type EntityAction } from './AuthContext';
 
 const style = { padding: 24 };
 
 interface ProtectedRouteProps {
   /** Rỗng hoặc bỏ trống: chỉ cần đăng nhập */
   requireRole?: string[];
+  /** Trang entity: cần quyền \`action\` trên \`entity\` */
+  entity?: string;
+  action?: EntityAction;
   children: ReactNode;
 }
 
 export default function ProtectedRoute({
   requireRole = [],
+  entity,
+  action = 'read',
   children,
 }: ProtectedRouteProps) {
-  const { user, loading } = useAuth();
+  const { user, loading, can } = useAuth();
   const location = useLocation();
 
   if (loading) return null;
@@ -1069,7 +1983,10 @@ export default function ProtectedRoute({
     const state = { from: location.pathname };
     return <Navigate to="/login" state={state} replace />;
   }
-  if (requireRole.length > 0 && !requireRole.includes(user.role)) {
+  const denied =
+    (requireRole.length > 0 && !requireRole.includes(user.role)) ||
+    (entity !== undefined && !can(entity, action));
+  if (denied) {
     return (
       <main style={style}>
         <h1>403</h1>
@@ -1086,16 +2003,30 @@ export default function ProtectedRoute({
     "content": "import type { CSSProperties } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { isReserved } from '../routes';
 
 interface MenuItem {
   title: string;
   route: string;
   requireRole: string[];
+  /** Mục của trang entity: hiện khi role có quyền đọc entity */
+  entity?: string;
 }
 
-const menu: MenuItem[] = [
-  { title: 'Sinh viên', route: '/students', requireRole: ['admin', 'user'] },
+const entityMenu: MenuItem[] = [
+  {
+    title: 'Danh sách Student',
+    route: '/students',
+    requireRole: [],
+    entity: 'Student',
+  },
 ];
+
+const pageMenu: MenuItem[] = [
+  { title: 'Sinh viên', route: '/students', requireRole: ['admin', 'user'] },
+].filter((item) => !isReserved(item.route));
+
+const menu: MenuItem[] = [...entityMenu, ...pageMenu];
 
 const shellStyle: CSSProperties = {
   display: 'grid',
@@ -1119,12 +2050,14 @@ const headerStyle: CSSProperties = {
 };
 
 export default function AppLayout() {
-  const { user, logout } = useAuth();
-  const items = menu.filter(
-    (item) =>
+  const { user, can, logout } = useAuth();
+  const items = menu.filter((item) => {
+    if (item.entity) return can(item.entity, 'read');
+    return (
       item.requireRole.length === 0 ||
-      (user !== null && item.requireRole.includes(user.role)),
-  );
+      (user !== null && item.requireRole.includes(user.role))
+    );
+  });
 
   return (
     <div style={shellStyle}>
@@ -1150,6 +2083,86 @@ export default function AppLayout() {
 }
 ",
     "path": "frontend/src/layout/AppLayout.tsx",
+  },
+  {
+    "content": "export type FieldType =
+  'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum';
+
+export interface FieldMeta {
+  name: string;
+  type: FieldType;
+  required: boolean;
+  unique: boolean;
+  options: string[];
+  default?: string | number | boolean;
+}
+
+/** Giá trị form: checkbox là boolean, còn lại là chuỗi nhập vào */
+export type FormValues = Record<string, string | boolean>;
+
+export function initialValues(
+  fields: FieldMeta[],
+  record?: Record<string, unknown>,
+): FormValues {
+  const values: FormValues = {};
+  for (const field of fields) {
+    const source = record ? record[field.name] : field.default;
+    if (field.type === 'boolean') values[field.name] = Boolean(source);
+    else if (source === undefined || source === null) values[field.name] = '';
+    else
+      values[field.name] =
+        field.type === 'date' ? String(source).slice(0, 10) : String(source);
+  }
+  return values;
+}
+
+export function validate(
+  fields: FieldMeta[],
+  values: FormValues,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const field of fields) {
+    if (field.type === 'boolean') continue;
+    const value = String(values[field.name] ?? '').trim();
+    if (value === '') {
+      if (field.required) errors[field.name] = 'Bắt buộc nhập';
+    } else if (field.type === 'number' && Number.isNaN(Number(value))) {
+      errors[field.name] = 'Phải là số';
+    } else if (field.type === 'enum' && !field.options.includes(value)) {
+      errors[field.name] = 'Giá trị không hợp lệ';
+    }
+  }
+  return errors;
+}
+
+/** Chuyển giá trị form thành body gửi API; field tùy chọn để trống gửi null */
+export function toPayload(
+  fields: FieldMeta[],
+  values: FormValues,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = values[field.name];
+    if (field.type === 'boolean') payload[field.name] = Boolean(value);
+    else if (String(value).trim() === '') payload[field.name] = null;
+    else payload[field.name] = field.type === 'number' ? Number(value) : value;
+  }
+  return payload;
+}
+
+export function formatValue(value: unknown, type: FieldType): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (type === 'boolean') return value ? 'Có' : 'Không';
+  if (type === 'date')
+    return new Date(String(value)).toLocaleDateString('vi-VN');
+  return String(value);
+}
+
+export function formatDateTime(value: unknown): string {
+  return value ? new Date(String(value)).toLocaleString('vi-VN') : '';
+}
+",
+    "path": "frontend/src/lib/fields.ts",
   },
   {
     "content": "import { StrictMode } from 'react';
@@ -1179,6 +2192,483 @@ export default function PagePlaceholder({ title }: { title: string }) {
 }
 ",
     "path": "frontend/src/pages/PagePlaceholder.tsx",
+  },
+  {
+    "content": "import { useEffect, useState, type CSSProperties } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { studentApi } from '../../api/student.api';
+import { errorMessage } from '../../api/errors';
+import { useAuth } from '../../auth/AuthContext';
+import { formatDateTime, formatValue } from '../../lib/fields';
+import type { Student } from '../../types/student';
+
+const ENTITY = 'Student';
+
+const pageStyle: CSSProperties = { padding: 24, maxWidth: 640 };
+const listStyle: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: '160px 1fr',
+  gap: 8,
+};
+const actionsStyle: CSSProperties = {
+  display: 'flex',
+  gap: 12,
+  alignItems: 'center',
+  marginTop: 16,
+};
+
+export default function StudentDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { can } = useAuth();
+  const [record, setRecord] = useState<Student | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (id === undefined) return;
+    let cancelled = false;
+    studentApi
+      .get(id)
+      .then((result) => {
+        if (!cancelled) setRecord(result);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  async function handleDelete() {
+    if (!record || !window.confirm('Xóa bản ghi này?')) return;
+    try {
+      await studentApi.remove(record.id);
+      navigate('/students');
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  return (
+    <main style={pageStyle}>
+      <h1>Chi tiết Student</h1>
+      {error && <p role="alert">{error}</p>}
+      {!record && !error && <p>Đang tải...</p>}
+      {record && (
+        <dl style={listStyle}>
+          <dt>name</dt>
+          <dd>{formatValue(record.name, 'string')}</dd>
+          <dt>email</dt>
+          <dd>{formatValue(record.email, 'string')}</dd>
+          <dt>age</dt>
+          <dd>{formatValue(record.age, 'number')}</dd>
+          <dt>createdAt</dt>
+          <dd>{formatDateTime(record.createdAt)}</dd>
+          <dt>updatedAt</dt>
+          <dd>{formatDateTime(record.updatedAt)}</dd>
+        </dl>
+      )}
+      <div style={actionsStyle}>
+        <Link to="/students">Quay lại</Link>
+        {record && can(ENTITY, 'update') && (
+          <Link to={\`/students/\${record.id}/edit\`}>Sửa</Link>
+        )}
+        {record && can(ENTITY, 'delete') && (
+          <button type="button" onClick={() => void handleDelete()}>
+            Xóa
+          </button>
+        )}
+      </div>
+    </main>
+  );
+}
+",
+    "path": "frontend/src/pages/student/DetailPage.tsx",
+  },
+  {
+    "content": "import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { studentApi } from '../../api/student.api';
+import { parseApiError } from '../../api/errors';
+import {
+  initialValues,
+  toPayload,
+  validate,
+  type FormValues,
+} from '../../lib/fields';
+import { studentFields, type StudentInput } from '../../types/student';
+
+const pageStyle: CSSProperties = { padding: 24, maxWidth: 520 };
+const formStyle: CSSProperties = { display: 'grid', gap: 12 };
+const labelStyle: CSSProperties = { display: 'grid', gap: 4 };
+const checkStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+};
+const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 };
+const actionsStyle: CSSProperties = {
+  display: 'flex',
+  gap: 12,
+  alignItems: 'center',
+};
+
+export default function StudentForm() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const editing = id !== undefined;
+  const [values, setValues] = useState<FormValues>(() =>
+    initialValues(studentFields),
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState('');
+  const [loading, setLoading] = useState(editing);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (id === undefined) return;
+    let cancelled = false;
+    studentApi
+      .get(id)
+      .then((record) => {
+        if (!cancelled) setValues(initialValues(studentFields, { ...record }));
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setFormError(parseApiError(e).message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  function setValue(name: string, value: string | boolean) {
+    setValues((current) => ({ ...current, [name]: value }));
+    setErrors((current) => ({ ...current, [name]: '' }));
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setFormError('');
+    const clientErrors = validate(studentFields, values);
+    setErrors(clientErrors);
+    if (Object.keys(clientErrors).length > 0) return;
+
+    const payload = toPayload(studentFields, values) as StudentInput;
+    setSaving(true);
+    try {
+      if (id === undefined) await studentApi.create(payload);
+      else await studentApi.update(id, payload);
+      navigate('/students');
+    } catch (err) {
+      const info = parseApiError(err);
+      setErrors(info.fields);
+      setFormError(Object.keys(info.fields).length > 0 ? '' : info.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) return <main style={pageStyle}>Đang tải...</main>;
+
+  return (
+    <main style={pageStyle}>
+      <h1>{editing ? 'Sửa' : 'Thêm'} Student</h1>
+      <form style={formStyle} onSubmit={handleSubmit} noValidate>
+        <label style={labelStyle}>
+          <span>name *</span>
+          <input
+            type="text"
+            name="name"
+            value={String(values['name'])}
+            onChange={(e) => setValue('name', e.target.value)}
+          />
+          {errors['name'] && <span style={errorStyle}>{errors['name']}</span>}
+        </label>
+        <label style={labelStyle}>
+          <span>email</span>
+          <input
+            type="text"
+            name="email"
+            value={String(values['email'])}
+            onChange={(e) => setValue('email', e.target.value)}
+          />
+          {errors['email'] && <span style={errorStyle}>{errors['email']}</span>}
+        </label>
+        <label style={labelStyle}>
+          <span>age</span>
+          <input
+            type="number"
+            step="any"
+            name="age"
+            value={String(values['age'])}
+            onChange={(e) => setValue('age', e.target.value)}
+          />
+          {errors['age'] && <span style={errorStyle}>{errors['age']}</span>}
+        </label>
+        {formError && (
+          <span role="alert" style={errorStyle}>
+            {formError}
+          </span>
+        )}
+        <div style={actionsStyle}>
+          <button type="submit" disabled={saving}>
+            {saving ? 'Đang lưu...' : 'Lưu'}
+          </button>
+          <Link to="/students">Hủy</Link>
+        </div>
+      </form>
+    </main>
+  );
+}
+",
+    "path": "frontend/src/pages/student/FormPage.tsx",
+  },
+  {
+    "content": "import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { studentApi } from '../../api/student.api';
+import { errorMessage } from '../../api/errors';
+import type { ListMeta } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
+import { formatValue } from '../../lib/fields';
+import type { Student } from '../../types/student';
+
+const ENTITY = 'Student';
+const PAGE_SIZE = 10;
+
+const pageStyle: CSSProperties = { padding: 24 };
+const barStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+  marginBottom: 16,
+};
+const tableStyle: CSSProperties = { width: '100%', borderCollapse: 'collapse' };
+const cellStyle: CSSProperties = {
+  padding: '6px 8px',
+  borderBottom: '1px solid #ddd',
+  textAlign: 'left',
+};
+const sortableStyle: CSSProperties = {
+  ...cellStyle,
+  cursor: 'pointer',
+  userSelect: 'none',
+};
+const actionsStyle: CSSProperties = { ...cellStyle, display: 'flex', gap: 8 };
+const pagerStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+  marginTop: 16,
+};
+
+export default function StudentList() {
+  const { can } = useAuth();
+  const [rows, setRows] = useState<Student[]>([]);
+  const [meta, setMeta] = useState<ListMeta>({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    total: 0,
+  });
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    studentApi
+      .list({
+        page,
+        pageSize: PAGE_SIZE,
+        q: q || undefined,
+        sort: sort || undefined,
+      })
+      .then((result) => {
+        if (cancelled) return;
+        setRows(result.data);
+        setMeta(result.meta);
+        setError('');
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, q, sort, reloadKey]);
+
+  function handleSearch(e: FormEvent) {
+    e.preventDefault();
+    setPage(1);
+    setQ(search.trim());
+  }
+
+  function toggleSort(name: string) {
+    setPage(1);
+    setSort((current) =>
+      current === \`\${name}:asc\` ? \`\${name}:desc\` : \`\${name}:asc\`,
+    );
+  }
+
+  function sortMark(name: string): string {
+    if (sort === \`\${name}:asc\`) return ' ▲';
+    return sort === \`\${name}:desc\` ? ' ▼' : '';
+  }
+
+  async function handleDelete(row: Student) {
+    if (!window.confirm('Xóa bản ghi này?')) return;
+    try {
+      await studentApi.remove(row.id);
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else setReloadKey((key) => key + 1);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(meta.total / meta.pageSize));
+  const canUpdate = can(ENTITY, 'update');
+  const canDelete = can(ENTITY, 'delete');
+
+  return (
+    <main style={pageStyle}>
+      <h1>Danh sách Student</h1>
+      <div style={barStyle}>
+        <form onSubmit={handleSearch}>
+          <input
+            type="search"
+            placeholder="Tìm kiếm"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />{' '}
+          <button type="submit">Tìm</button>
+        </form>
+        {can(ENTITY, 'create') && <Link to="/students/new">Thêm mới</Link>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <table style={tableStyle}>
+        <thead>
+          <tr>
+            <th style={sortableStyle} onClick={() => toggleSort('name')}>
+              name
+              {sortMark('name')}
+            </th>
+            <th style={sortableStyle} onClick={() => toggleSort('email')}>
+              email
+              {sortMark('email')}
+            </th>
+            <th style={sortableStyle} onClick={() => toggleSort('age')}>
+              age
+              {sortMark('age')}
+            </th>
+            {(canUpdate || canDelete) && <th style={cellStyle} />}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td style={cellStyle}>
+                <Link to={\`/students/\${row.id}\`}>
+                  {formatValue(row.name, 'string') || row.id}
+                </Link>
+              </td>
+              <td style={cellStyle}>{formatValue(row.email, 'string')}</td>
+              <td style={cellStyle}>{formatValue(row.age, 'number')}</td>
+              {(canUpdate || canDelete) && (
+                <td style={actionsStyle}>
+                  {canUpdate && (
+                    <Link to={\`/students/\${row.id}/edit\`}>Sửa</Link>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(row)}
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
+      {loading && <p>Đang tải...</p>}
+      <div style={pagerStyle}>
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => setPage(page - 1)}
+        >
+          Trước
+        </button>
+        <span>
+          Trang {meta.page} / {totalPages} ({meta.total} bản ghi)
+        </span>
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => setPage(page + 1)}
+        >
+          Sau
+        </button>
+      </div>
+    </main>
+  );
+}
+",
+    "path": "frontend/src/pages/student/ListPage.tsx",
+  },
+  {
+    "content": "/** Route do trang entity (danh sách, thêm, chi tiết, sửa) chiếm; page tùy biến trùng route này bị bỏ qua. */
+export const reservedRoutes: string[] = [
+  '/students',
+  '/students/new',
+  '/students/:id',
+  '/students/:id/edit',
+];
+
+export function isReserved(route: string): boolean {
+  return reservedRoutes.includes(route);
+}
+",
+    "path": "frontend/src/routes.ts",
+  },
+  {
+    "content": "import type { FieldMeta } from '../lib/fields';
+
+export interface Student {
+  id: string;
+  name: string;
+  email?: string | null;
+  age?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Body tạo/sửa: server tự quản lý id, createdAt, updatedAt */
+export type StudentInput = Omit<Student, 'id' | 'createdAt' | 'updatedAt'>;
+
+export const studentFields: FieldMeta[] = [
+  { name: 'name', type: 'string', required: true, unique: false, options: [] },
+  { name: 'email', type: 'string', required: false, unique: true, options: [] },
+  { name: 'age', type: 'number', required: false, unique: false, options: [] },
+];
+",
+    "path": "frontend/src/types/student.ts",
   },
   {
     "content": "{
@@ -1385,6 +2875,276 @@ fi
 ]
 `;
 
+exports[`generator pipeline khớp snapshot với schema có quan hệ ref 1`] = `
+[
+  {
+    "content": "generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  name String
+  email String? @unique
+  orderByCustomer Order[] @relation("Order_customer")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("customers")
+}
+
+model Order {
+  id        String   @id @default(uuid())
+  code String @unique
+  customerId String
+  customer Customer @relation("Order_customer", fields: [customerId], references: [id], onDelete: Restrict)
+  total Float
+  status String? @default("new")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([customerId])
+  @@map("orders")
+}
+",
+    "path": "backend/prisma/schema.prisma",
+  },
+  {
+    "content": "import type { Request, Response } from 'express';
+import { parseListQuery } from '../../lib/query';
+import { currentUser } from '../../middleware/auth';
+import * as service from './order.service';
+
+export async function list(req: Request, res: Response) {
+  res.json(
+    await service.listOrder(parseListQuery(req.query), currentUser(req)),
+  );
+}
+
+export async function get(req: Request<{ id: string }>, res: Response) {
+  res.json({ data: await service.getOrder(req.params.id, currentUser(req)) });
+}
+
+export async function create(req: Request, res: Response) {
+  res
+    .status(201)
+    .json({ data: await service.createOrder(req.body, currentUser(req)) });
+}
+
+export async function update(req: Request<{ id: string }>, res: Response) {
+  res.json({
+    data: await service.updateOrder(req.params.id, req.body, currentUser(req)),
+  });
+}
+
+export async function remove(req: Request<{ id: string }>, res: Response) {
+  await service.deleteOrder(req.params.id, currentUser(req));
+  res.status(204).end();
+}
+",
+    "path": "backend/src/modules/order/order.controller.ts",
+  },
+  {
+    "content": "import { Router } from 'express';
+import { authorize } from '../../middleware/rbac';
+import { validateBody } from '../../middleware/validate';
+import * as controller from './order.controller';
+import { orderInputSchema } from './order.schema';
+
+export const orderRouter = Router();
+
+orderRouter.get('/', authorize('Order', 'read'), controller.list);
+orderRouter.get('/:id', authorize('Order', 'read'), controller.get);
+orderRouter.post(
+  '/',
+  authorize('Order', 'create'),
+  validateBody(orderInputSchema),
+  controller.create,
+);
+orderRouter.put(
+  '/:id',
+  authorize('Order', 'update'),
+  validateBody(orderInputSchema),
+  controller.update,
+);
+orderRouter.delete('/:id', authorize('Order', 'delete'), controller.remove);
+",
+    "path": "backend/src/modules/order/order.routes.ts",
+  },
+  {
+    "content": "import { z } from 'zod';
+
+/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt, ownerId do server quản lý nên bị bỏ qua. Field ref gửi bằng \`<tên>Id\` */
+export const orderInputSchema = z.object({
+  code: z.string().min(1).max(255),
+  customerId: z.string().min(1),
+  total: z.number(),
+  status: z.enum(['new', 'paid', 'shipped']).default('new').nullable(),
+});
+
+export type OrderInput = z.infer<typeof orderInputSchema>;
+",
+    "path": "backend/src/modules/order/order.schema.ts",
+  },
+  {
+    "content": "import { Prisma } from '../../generated/prisma/client';
+import { prisma } from '../../lib/prisma';
+import { HttpError } from '../../middleware/errorHandler';
+import { parseSort, type ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
+import type { OrderInput } from './order.schema';
+
+const SORTABLE = [
+  'id',
+  'code',
+  'customerId',
+  'total',
+  'status',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+const SEARCHABLE = ['code'] as const;
+
+/** Bản ghi liên quan trả về dạng rút gọn \`{ id, label }\`, label là displayField của entity đích */
+const include = {
+  customer: { select: { id: true, name: true } },
+} satisfies Prisma.OrderInclude;
+
+type Row = Prisma.OrderGetPayload<{ include: typeof include }>;
+
+function present({ customer, ...rest }: Row) {
+  return {
+    ...rest,
+    customer: customer && { id: customer.id, label: String(customer.name) },
+  };
+}
+
+/** Field ref phải trỏ tới bản ghi có thật (và trong phạm vi người dùng nếu entity đích là ownerOnly) */
+async function assertRefsExist(input: OrderInput, user: AuthUser) {
+  const missing: { path: string; message: string }[] = [];
+  if (input.customerId) {
+    const found = await prisma.customer.findFirst({
+      where: { id: input.customerId },
+      select: { id: true },
+    });
+    if (!found)
+      missing.push({ path: 'customerId', message: 'Customer không tồn tại' });
+  }
+  if (missing.length > 0) {
+    throw new HttpError(
+      422,
+      'VALIDATION_ERROR',
+      'Dữ liệu không hợp lệ',
+      missing,
+    );
+  }
+}
+
+export async function listOrder(
+  { page, pageSize, sort, q }: ListQuery,
+  user: AuthUser,
+) {
+  const search = (
+    q && SEARCHABLE.length > 0
+      ? {
+          OR: SEARCHABLE.map((field) => ({
+            [field]: { contains: q, mode: 'insensitive' },
+          })),
+        }
+      : {}
+  ) as Prisma.OrderWhereInput;
+  const where: Prisma.OrderWhereInput = { ...search };
+  const [total, rows] = await Promise.all([
+    prisma.order.count({ where }),
+    prisma.order.findMany({
+      where,
+      include,
+      orderBy: parseSort(sort, SORTABLE),
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+  return { data: rows.map(present), meta: { page, pageSize, total } };
+}
+
+export async function getOrder(id: string, user: AuthUser) {
+  const record = await prisma.order.findFirst({
+    where: { id },
+    include,
+  });
+  if (!record) throw new HttpError(404, 'NOT_FOUND', 'Order không tồn tại');
+  return present(record);
+}
+
+export async function createOrder(input: OrderInput, user: AuthUser) {
+  await assertRefsExist(input, user);
+  const record = await prisma.order.create({
+    data: input,
+    include,
+  });
+  return present(record);
+}
+
+/** Cập nhật toàn bộ: field tùy chọn không gửi sẽ về null */
+const CLEARED = {
+  status: null,
+};
+
+export async function updateOrder(
+  id: string,
+  input: OrderInput,
+  user: AuthUser,
+) {
+  await assertRefsExist(input, user);
+  const record = await prisma.order.update({
+    where: { id },
+    data: { ...CLEARED, ...input },
+    include,
+  });
+  return present(record);
+}
+
+export async function deleteOrder(id: string, user: AuthUser) {
+  await prisma.order.delete({ where: { id } });
+}
+",
+    "path": "backend/src/modules/order/order.service.ts",
+  },
+]
+`;
+
 exports[`generator pipeline khớp snapshot với schema mẫu thứ hai 1`] = `
 [
   {
@@ -1400,6 +3160,17 @@ DATABASE_URL=postgresql://app:app@localhost:5432/inventory
 RATE_LIMIT_PER_MIN=100
 # Đặt số lớp proxy phía trước (ví dụ 1 khi chạy sau nginx) để rate limit lấy đúng IP client
 TRUST_PROXY=false
+
+# Chạy backend trực tiếp: đặt chuỗi ngẫu nhiên dài (secret thật nằm trong .env gốc, không đặt ở đây)
+JWT_SECRET=doi-gia-tri-nay-it-nhat-32-ky-tu-ngau-nhien
+JWT_ACCESS_TTL=15m
+JWT_REFRESH_TTL=7d
+# Giới hạn riêng cho đăng nhập, đăng ký và làm mới token (mỗi phút, mỗi IP)
+LOGIN_RATE_LIMIT_PER_MIN=10
+
+# Tài khoản admin đầu tiên, chỉ tạo khi bảng users còn trống (npm run db:seed)
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=doi-mat-khau-admin
 ",
     "path": "backend/.env.example",
   },
@@ -1423,8 +3194,9 @@ COPY prisma ./prisma
 COPY prisma.config.ts ./
 USER node
 EXPOSE 3000
-# Schema sinh ra chưa có thư mục migrations nên đồng bộ bằng db push (không tự xóa dữ liệu)
-CMD ["sh", "-c", "npx prisma db push && exec node dist/server.js"]
+# Schema sinh ra chưa có thư mục migrations nên đồng bộ bằng db push (không tự xóa dữ liệu),
+# rồi tạo admin đầu tiên nếu chưa có user nào, rồi mới chạy server
+CMD ["sh", "-c", "npx prisma db push && node dist/seed.js && exec node dist/server.js"]
 ",
     "path": "backend/Dockerfile",
   },
@@ -1437,19 +3209,23 @@ CMD ["sh", "-c", "npx prisma db push && exec node dist/server.js"]
     "build": "prisma generate && tsc",
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
-    "db:push": "prisma db push"
+    "db:push": "prisma db push",
+    "db:seed": "node dist/seed.js"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^17.0.0",
     "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
     "pg": "^8.16.0",
     "prisma": "^7.10.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.15.0",
     "typescript": "^5.9.0"
@@ -1477,6 +3253,33 @@ export default defineConfig({
 
 datasource db {
   provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens RefreshToken[]
+  ownedSupplier Supplier[] @relation("Supplier_owner")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
 }
 
 model Product {
@@ -1508,10 +3311,12 @@ model Supplier {
   id        String   @id @default(uuid())
   companyName String
   active Boolean @default(true)
-  ownerId   String?
+  ownerId   String
+  owner     User     @relation("Supplier_owner", fields: [ownerId], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([ownerId])
   @@map("suppliers")
 }
 ",
@@ -1521,9 +3326,13 @@ model Supplier {
     "content": "import express from 'express';
 import { env, trustProxySetting } from './config/env';
 import { prisma } from './lib/prisma';
+import { authenticate } from './middleware/auth';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { logger } from './middleware/logger';
 import { rateLimit } from './middleware/rateLimit';
+import { requireAdmin } from './middleware/rbac';
+import { authRouter } from './modules/auth/auth.routes';
+import { usersRouter } from './modules/users/users.routes';
 import { productRouter } from './modules/product/product.routes';
 import { categoryRouter } from './modules/category/category.routes';
 import { supplierRouter } from './modules/supplier/supplier.routes';
@@ -1545,10 +3354,13 @@ export function createApp() {
 
   app.use(rateLimit(env.RATE_LIMIT_PER_MIN));
   app.use(express.json());
-  // Tuần 4: gắn middleware đăng nhập (parse token) ngay đây; phân quyền gắn trong từng router.
-  app.use('/api/products', productRouter);
-  app.use('/api/categories', categoryRouter);
-  app.use('/api/suppliers', supplierRouter);
+
+  // Thứ tự lớp: logger, rateLimit, auth, rbac (authorize gắn trong từng router)
+  app.use('/api/auth', authRouter);
+  app.use('/api/users', authenticate, requireAdmin, usersRouter);
+  app.use('/api/products', authenticate, productRouter);
+  app.use('/api/categories', authenticate, categoryRouter);
+  app.use('/api/suppliers', authenticate, supplierRouter);
 
   app.use(notFound);
   app.use(errorHandler);
@@ -1561,11 +3373,19 @@ export function createApp() {
     "content": "import 'dotenv/config';
 import { z } from 'zod';
 
+const ttl = z.string().regex(/^\\d+[smhd]$/, 'Dạng 15m, 12h, 7d');
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().default(3000),
   DATABASE_URL: z.string().min(1),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(100),
   TRUST_PROXY: z.string().default('false'),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET cần ít nhất 32 ký tự'),
+  JWT_ACCESS_TTL: ttl.default('15m'),
+  JWT_REFRESH_TTL: ttl.default('7d'),
+  LOGIN_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(10),
+  ADMIN_EMAIL: z.string().optional(),
+  ADMIN_PASSWORD: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -1583,6 +3403,14 @@ export function trustProxySetting(value: string): boolean | number | string {
   if (value === 'true') return true;
   if (value === 'false' || value === '') return false;
   return /^\\d+$/.test(value) ? Number(value) : value;
+}
+
+const TTL_UNIT_SECONDS = { s: 1, m: 60, h: 3600, d: 86400 } as const;
+
+/** "15m" thành số giây; chuỗi đã được envSchema kiểm tra dạng */
+export function ttlSeconds(value: string): number {
+  const unit = value.slice(-1) as keyof typeof TTL_UNIT_SECONDS;
+  return Number(value.slice(0, -1)) * TTL_UNIT_SECONDS[unit];
 }
 ",
     "path": "backend/src/config/env.ts",
@@ -1656,6 +3484,85 @@ export function parseSort(
 }
 ",
     "path": "backend/src/lib/query.ts",
+  },
+  {
+    "content": "import type { AuthUser } from '../middleware/auth';
+
+/** Điều kiện lọc cho entity ownerOnly: admin thấy tất cả, role khác chỉ thấy bản ghi mình tạo */
+export function ownerScope(user: AuthUser): { ownerId?: string } {
+  return user.role === 'admin' ? {} : { ownerId: user.id };
+}
+",
+    "path": "backend/src/lib/scope.ts",
+  },
+  {
+    "content": "import type { NextFunction, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env';
+import { prisma } from '../lib/prisma';
+import { HttpError } from './errorHandler';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+declare module 'express-serve-static-core' {
+  interface Request {
+    user?: AuthUser;
+  }
+}
+
+export const unauthenticated = (message = 'Cần đăng nhập') =>
+  new HttpError(401, 'UNAUTHENTICATED', message);
+
+export function signAccessToken(
+  user: AuthUser,
+  expiresInSeconds: number,
+): string {
+  return jwt.sign({ role: user.role }, env.JWT_SECRET, {
+    subject: user.id,
+    expiresIn: expiresInSeconds,
+  });
+}
+
+function verifyAccessToken(token: string): string {
+  try {
+    const payload = jwt.verify(token, env.JWT_SECRET, {
+      algorithms: ['HS256'],
+    });
+    if (typeof payload.sub === 'string') return payload.sub;
+  } catch {
+    // hết hạn hoặc sai chữ ký
+  }
+  throw unauthenticated('Token không hợp lệ hoặc đã hết hạn');
+}
+
+/** Xác thực Bearer token, nạp lại user từ DB để role mới và việc khóa tài khoản có hiệu lực ngay */
+export async function authenticate(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+) {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) throw unauthenticated();
+  const user = await prisma.user.findUnique({
+    where: { id: verifyAccessToken(header.slice('Bearer '.length)) },
+    select: { id: true, email: true, role: true, active: true },
+  });
+  if (!user?.active) throw unauthenticated('Tài khoản không còn hiệu lực');
+  req.user = { id: user.id, email: user.email, role: user.role };
+  next();
+}
+
+/** User của request; chỉ gọi ở route đã đi qua authenticate */
+export function currentUser(req: Request): AuthUser {
+  if (!req.user) throw unauthenticated();
+  return req.user;
+}
+",
+    "path": "backend/src/middleware/auth.ts",
   },
   {
     "content": "import type { NextFunction, Request, Response } from 'express';
@@ -1740,6 +3647,14 @@ export function errorHandler(
         ),
       );
     }
+    if (err.code === 'P2003') {
+      return send(
+        res,
+        409,
+        'CONFLICT',
+        'Bản ghi đang được tham chiếu hoặc tham chiếu tới bản ghi không tồn tại',
+      );
+    }
     if (err.code === 'P2025') {
       return send(res, 404, 'NOT_FOUND', 'Không tìm thấy bản ghi');
     }
@@ -1818,6 +3733,30 @@ export function rateLimit(limit: number) {
   },
   {
     "content": "import type { NextFunction, Request, Response } from 'express';
+import { can, type Action } from '../modules/auth/permissions';
+import { currentUser } from './auth';
+import { HttpError } from './errorHandler';
+
+const forbidden = () =>
+  new HttpError(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này');
+
+/** Cho qua nếu role của user có quyền \`action\` trên \`entity\` theo ma trận quyền; admin luôn được */
+export function authorize(entity: string, action: Action) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!can(currentUser(req).role, entity, action)) throw forbidden();
+    next();
+  };
+}
+
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  if (currentUser(req).role !== 'admin') throw forbidden();
+  next();
+}
+",
+    "path": "backend/src/middleware/rbac.ts",
+  },
+  {
+    "content": "import type { NextFunction, Request, Response } from 'express';
 import type { ZodType } from 'zod';
 import { HttpError } from './errorHandler';
 
@@ -1844,28 +3783,304 @@ export function validateBody(schema: ZodType) {
     "path": "backend/src/middleware/validate.ts",
   },
   {
+    "content": "import { Router, type Request, type Response } from 'express';
+import { authenticate, currentUser } from '../../middleware/auth';
+import { env } from '../../config/env';
+import { rateLimit } from '../../middleware/rateLimit';
+import { validateBody } from '../../middleware/validate';
+import * as schema from './auth.schema';
+import * as service from './auth.service';
+
+export const authRouter = Router();
+
+// Đăng nhập, đăng ký, làm mới token dùng giới hạn chặt hơn giới hạn chung
+const strictLimit = rateLimit(env.LOGIN_RATE_LIMIT_PER_MIN);
+
+authRouter.post(
+  '/login',
+  strictLimit,
+  validateBody(schema.loginSchema),
+  async (req: Request, res: Response) => {
+    res.json({ data: await service.login(req.body.email, req.body.password) });
+  },
+);
+
+authRouter.post(
+  '/register',
+  strictLimit,
+  validateBody(schema.registerSchema),
+  async (req: Request, res: Response) => {
+    res
+      .status(201)
+      .json({
+        data: await service.register(req.body.email, req.body.password),
+      });
+  },
+);
+
+authRouter.post(
+  '/refresh',
+  strictLimit,
+  validateBody(schema.refreshSchema),
+  async (req: Request, res: Response) => {
+    res.json({ data: await service.refresh(req.body.refreshToken) });
+  },
+);
+
+authRouter.post(
+  '/logout',
+  authenticate,
+  validateBody(schema.logoutSchema),
+  async (req: Request, res: Response) => {
+    await service.logout(currentUser(req).id, req.body.refreshToken);
+    res.status(204).end();
+  },
+);
+
+authRouter.get('/me', authenticate, (req: Request, res: Response) => {
+  res.json({ data: currentUser(req) });
+});
+
+authRouter.post(
+  '/change-password',
+  authenticate,
+  validateBody(schema.changePasswordSchema),
+  async (req: Request, res: Response) => {
+    await service.changePassword(
+      currentUser(req).id,
+      req.body.currentPassword,
+      req.body.newPassword,
+    );
+    res.status(204).end();
+  },
+);
+",
+    "path": "backend/src/modules/auth/auth.routes.ts",
+  },
+  {
+    "content": "import { z } from 'zod';
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email('Email không đúng định dạng'));
+
+// bcrypt chỉ dùng 72 byte đầu của mật khẩu
+export const passwordSchema = z
+  .string()
+  .min(8, 'Mật khẩu cần ít nhất 8 ký tự')
+  .max(72, 'Mật khẩu tối đa 72 ký tự');
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1),
+});
+
+export const registerSchema = z.object({
+  email: emailSchema,
+  password: passwordSchema,
+});
+
+export const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
+export const logoutSchema = z.object({
+  refreshToken: z.string().min(1).optional(),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: passwordSchema,
+});
+",
+    "path": "backend/src/modules/auth/auth.schema.ts",
+  },
+  {
+    "content": "import { compare, hash, hashSync } from 'bcryptjs';
+import { createHash, randomBytes } from 'node:crypto';
+import { env, ttlSeconds } from '../../config/env';
+import { prisma } from '../../lib/prisma';
+import {
+  signAccessToken,
+  unauthenticated,
+  type AuthUser,
+} from '../../middleware/auth';
+import { HttpError } from '../../middleware/errorHandler';
+
+const BCRYPT_COST = 10;
+// So khớp với hash giả khi email không tồn tại để thời gian phản hồi không lộ email nào có trong hệ thống
+const DUMMY_HASH = hashSync('khong-ai-dung-mat-khau-nay', BCRYPT_COST);
+
+const sha256 = (value: string) =>
+  createHash('sha256').update(value).digest('hex');
+const toAuthUser = ({ id, email, role }: AuthUser): AuthUser => ({
+  id,
+  email,
+  role,
+});
+
+export const hashPassword = (password: string) => hash(password, BCRYPT_COST);
+
+/** Refresh token là chuỗi ngẫu nhiên; DB chỉ giữ hash nên lộ DB cũng không dùng lại được */
+async function issueTokens(user: AuthUser) {
+  const refreshToken = randomBytes(32).toString('base64url');
+  await prisma.refreshToken.create({
+    data: {
+      tokenHash: sha256(refreshToken),
+      userId: user.id,
+      expiresAt: new Date(Date.now() + ttlSeconds(env.JWT_REFRESH_TTL) * 1000),
+    },
+  });
+  await prisma.refreshToken.deleteMany({
+    where: { userId: user.id, expiresAt: { lt: new Date() } },
+  });
+  return {
+    accessToken: signAccessToken(user, ttlSeconds(env.JWT_ACCESS_TTL)),
+    refreshToken,
+    user: toAuthUser(user),
+  };
+}
+
+export async function login(email: string, password: string) {
+  const user = await prisma.user.findUnique({ where: { email } });
+  const matches = await compare(password, user?.passwordHash ?? DUMMY_HASH);
+  if (!user || !matches)
+    throw unauthenticated('Email hoặc mật khẩu không đúng');
+  if (!user.active)
+    throw new HttpError(403, 'FORBIDDEN', 'Tài khoản đã bị khóa');
+  return issueTokens(user);
+}
+
+export async function register(email: string, password: string) {
+  const user = await prisma.user.create({
+    data: { email, passwordHash: await hashPassword(password), role: 'user' },
+  });
+  return issueTokens(user);
+}
+
+/** Xoay vòng: token cũ bị xóa ngay nên dùng lại lần hai sẽ bị từ chối */
+export async function refresh(refreshToken: string) {
+  const tokenHash = sha256(refreshToken);
+  const stored = await prisma.refreshToken.findUnique({
+    where: { tokenHash },
+    include: { user: true },
+  });
+  const { count } = await prisma.refreshToken.deleteMany({
+    where: { tokenHash },
+  });
+  if (
+    !stored ||
+    count === 0 ||
+    stored.expiresAt < new Date() ||
+    !stored.user.active
+  ) {
+    throw unauthenticated('Refresh token không hợp lệ hoặc đã hết hạn');
+  }
+  return issueTokens(stored.user);
+}
+
+/** Thu hồi một refresh token, hoặc toàn bộ phiên của user nếu không truyền token */
+export async function logout(userId: string, refreshToken?: string) {
+  await prisma.refreshToken.deleteMany({
+    where: {
+      userId,
+      ...(refreshToken ? { tokenHash: sha256(refreshToken) } : {}),
+    },
+  });
+}
+
+export async function changePassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  if (!(await compare(currentPassword, user.passwordHash))) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
+      { path: 'currentPassword', message: 'Mật khẩu hiện tại không đúng' },
+    ]);
+  }
+  await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: await hashPassword(newPassword) },
+  });
+  await prisma.refreshToken.deleteMany({ where: { userId } });
+}
+",
+    "path": "backend/src/modules/auth/auth.service.ts",
+  },
+  {
+    "content": "export type Action = 'create' | 'read' | 'update' | 'delete';
+
+const ACTION_CODES: Record<Action, string> = {
+  create: 'C',
+  read: 'R',
+  update: 'U',
+  delete: 'D',
+};
+
+/** Thứ bậc role từ cao xuống thấp */
+export const ROLES = ['admin', 'manager', 'user'];
+
+/** Ma trận quyền sinh từ schema: entity -> role -> chuỗi con của "CRUD" */
+const PERMISSIONS: Record<string, Record<string, string>> = {
+  Product: { admin: 'CRUD', manager: 'CRU', user: 'R' },
+  Category: { admin: 'CRUD', user: 'R' },
+  Supplier: { admin: 'CRUD', manager: 'R' },
+};
+
+/** Chỉ số càng nhỏ càng cao quyền; role không còn trong schema coi như thấp nhất */
+export function roleRank(role: string): number {
+  const index = ROLES.indexOf(role);
+  return index === -1 ? ROLES.length : index;
+}
+
+/** Admin luôn đủ quyền; role không có trong ma trận hoặc không tồn tại thì không có quyền nào */
+export function can(role: string, entity: string, action: Action): boolean {
+  if (role === 'admin') return true;
+  return (PERMISSIONS[entity]?.[role] ?? '').includes(ACTION_CODES[action]);
+}
+",
+    "path": "backend/src/modules/auth/permissions.ts",
+  },
+  {
     "content": "import type { Request, Response } from 'express';
 import { parseListQuery } from '../../lib/query';
+import { currentUser } from '../../middleware/auth';
 import * as service from './category.service';
 
 export async function list(req: Request, res: Response) {
-  res.json(await service.listCategory(parseListQuery(req.query)));
+  res.json(
+    await service.listCategory(parseListQuery(req.query), currentUser(req)),
+  );
 }
 
 export async function get(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.getCategory(req.params.id) });
+  res.json({
+    data: await service.getCategory(req.params.id, currentUser(req)),
+  });
 }
 
 export async function create(req: Request, res: Response) {
-  res.status(201).json({ data: await service.createCategory(req.body) });
+  res
+    .status(201)
+    .json({ data: await service.createCategory(req.body, currentUser(req)) });
 }
 
 export async function update(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.updateCategory(req.params.id, req.body) });
+  res.json({
+    data: await service.updateCategory(
+      req.params.id,
+      req.body,
+      currentUser(req),
+    ),
+  });
 }
 
 export async function remove(req: Request<{ id: string }>, res: Response) {
-  await service.deleteCategory(req.params.id);
+  await service.deleteCategory(req.params.id, currentUser(req));
   res.status(204).end();
 }
 ",
@@ -1873,29 +4088,39 @@ export async function remove(req: Request<{ id: string }>, res: Response) {
   },
   {
     "content": "import { Router } from 'express';
+import { authorize } from '../../middleware/rbac';
 import { validateBody } from '../../middleware/validate';
 import * as controller from './category.controller';
 import { categoryInputSchema } from './category.schema';
 
 export const categoryRouter = Router();
 
-// Tuần 4: thêm authorize('Category', 'R' | 'C' | 'U' | 'D') trước từng handler.
-categoryRouter.get('/', controller.list);
-categoryRouter.get('/:id', controller.get);
-categoryRouter.post('/', validateBody(categoryInputSchema), controller.create);
+categoryRouter.get('/', authorize('Category', 'read'), controller.list);
+categoryRouter.get('/:id', authorize('Category', 'read'), controller.get);
+categoryRouter.post(
+  '/',
+  authorize('Category', 'create'),
+  validateBody(categoryInputSchema),
+  controller.create,
+);
 categoryRouter.put(
   '/:id',
+  authorize('Category', 'update'),
   validateBody(categoryInputSchema),
   controller.update,
 );
-categoryRouter.delete('/:id', controller.remove);
+categoryRouter.delete(
+  '/:id',
+  authorize('Category', 'delete'),
+  controller.remove,
+);
 ",
     "path": "backend/src/modules/category/category.routes.ts",
   },
   {
     "content": "import { z } from 'zod';
 
-/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt do server quản lý nên bị bỏ qua */
+/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt, ownerId do server quản lý nên bị bỏ qua. Field ref gửi bằng \`<tên>Id\` */
 export const categoryInputSchema = z.object({
   title: z.string().min(1).max(255),
 });
@@ -1909,14 +4134,18 @@ export type CategoryInput = z.infer<typeof categoryInputSchema>;
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
 import { parseSort, type ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
 import type { CategoryInput } from './category.schema';
 
 const SORTABLE = ['id', 'title', 'createdAt', 'updatedAt'] as const;
 
 const SEARCHABLE = ['title'] as const;
 
-export async function listCategory({ page, pageSize, sort, q }: ListQuery) {
-  const where = (
+export async function listCategory(
+  { page, pageSize, sort, q }: ListQuery,
+  user: AuthUser,
+) {
+  const search = (
     q && SEARCHABLE.length > 0
       ? {
           OR: SEARCHABLE.map((field) => ({
@@ -1925,7 +4154,8 @@ export async function listCategory({ page, pageSize, sort, q }: ListQuery) {
         }
       : {}
   ) as Prisma.CategoryWhereInput;
-  const [total, data] = await Promise.all([
+  const where: Prisma.CategoryWhereInput = { ...search };
+  const [total, rows] = await Promise.all([
     prisma.category.count({ where }),
     prisma.category.findMany({
       where,
@@ -1934,30 +4164,40 @@ export async function listCategory({ page, pageSize, sort, q }: ListQuery) {
       take: pageSize,
     }),
   ]);
-  return { data, meta: { page, pageSize, total } };
+  return { data: rows, meta: { page, pageSize, total } };
 }
 
-export async function getCategory(id: string) {
-  const record = await prisma.category.findUnique({ where: { id } });
+export async function getCategory(id: string, user: AuthUser) {
+  const record = await prisma.category.findFirst({
+    where: { id },
+  });
   if (!record) throw new HttpError(404, 'NOT_FOUND', 'Category không tồn tại');
   return record;
 }
 
-export function createCategory(input: CategoryInput) {
-  return prisma.category.create({ data: input });
+export async function createCategory(input: CategoryInput, user: AuthUser) {
+  const record = await prisma.category.create({
+    data: input,
+  });
+  return record;
 }
 
 /** Cập nhật toàn bộ: field tùy chọn không gửi sẽ về null */
 const CLEARED = {};
 
-export function updateCategory(id: string, input: CategoryInput) {
-  return prisma.category.update({
+export async function updateCategory(
+  id: string,
+  input: CategoryInput,
+  user: AuthUser,
+) {
+  const record = await prisma.category.update({
     where: { id },
     data: { ...CLEARED, ...input },
   });
+  return record;
 }
 
-export async function deleteCategory(id: string) {
+export async function deleteCategory(id: string, user: AuthUser) {
   await prisma.category.delete({ where: { id } });
 }
 ",
@@ -1966,26 +4206,37 @@ export async function deleteCategory(id: string) {
   {
     "content": "import type { Request, Response } from 'express';
 import { parseListQuery } from '../../lib/query';
+import { currentUser } from '../../middleware/auth';
 import * as service from './product.service';
 
 export async function list(req: Request, res: Response) {
-  res.json(await service.listProduct(parseListQuery(req.query)));
+  res.json(
+    await service.listProduct(parseListQuery(req.query), currentUser(req)),
+  );
 }
 
 export async function get(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.getProduct(req.params.id) });
+  res.json({ data: await service.getProduct(req.params.id, currentUser(req)) });
 }
 
 export async function create(req: Request, res: Response) {
-  res.status(201).json({ data: await service.createProduct(req.body) });
+  res
+    .status(201)
+    .json({ data: await service.createProduct(req.body, currentUser(req)) });
 }
 
 export async function update(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.updateProduct(req.params.id, req.body) });
+  res.json({
+    data: await service.updateProduct(
+      req.params.id,
+      req.body,
+      currentUser(req),
+    ),
+  });
 }
 
 export async function remove(req: Request<{ id: string }>, res: Response) {
-  await service.deleteProduct(req.params.id);
+  await service.deleteProduct(req.params.id, currentUser(req));
   res.status(204).end();
 }
 ",
@@ -1993,25 +4244,35 @@ export async function remove(req: Request<{ id: string }>, res: Response) {
   },
   {
     "content": "import { Router } from 'express';
+import { authorize } from '../../middleware/rbac';
 import { validateBody } from '../../middleware/validate';
 import * as controller from './product.controller';
 import { productInputSchema } from './product.schema';
 
 export const productRouter = Router();
 
-// Tuần 4: thêm authorize('Product', 'R' | 'C' | 'U' | 'D') trước từng handler.
-productRouter.get('/', controller.list);
-productRouter.get('/:id', controller.get);
-productRouter.post('/', validateBody(productInputSchema), controller.create);
-productRouter.put('/:id', validateBody(productInputSchema), controller.update);
-productRouter.delete('/:id', controller.remove);
+productRouter.get('/', authorize('Product', 'read'), controller.list);
+productRouter.get('/:id', authorize('Product', 'read'), controller.get);
+productRouter.post(
+  '/',
+  authorize('Product', 'create'),
+  validateBody(productInputSchema),
+  controller.create,
+);
+productRouter.put(
+  '/:id',
+  authorize('Product', 'update'),
+  validateBody(productInputSchema),
+  controller.update,
+);
+productRouter.delete('/:id', authorize('Product', 'delete'), controller.remove);
 ",
     "path": "backend/src/modules/product/product.routes.ts",
   },
   {
     "content": "import { z } from 'zod';
 
-/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt do server quản lý nên bị bỏ qua */
+/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt, ownerId do server quản lý nên bị bỏ qua. Field ref gửi bằng \`<tên>Id\` */
 export const productInputSchema = z.object({
   name: z.string().min(1).max(255),
   sku: z.string().min(1).max(255),
@@ -2035,6 +4296,7 @@ export type ProductInput = z.infer<typeof productInputSchema>;
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
 import { parseSort, type ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
 import type { ProductInput } from './product.schema';
 
 const SORTABLE = [
@@ -2053,8 +4315,11 @@ const SORTABLE = [
 
 const SEARCHABLE = ['name', 'sku', 'description'] as const;
 
-export async function listProduct({ page, pageSize, sort, q }: ListQuery) {
-  const where = (
+export async function listProduct(
+  { page, pageSize, sort, q }: ListQuery,
+  user: AuthUser,
+) {
+  const search = (
     q && SEARCHABLE.length > 0
       ? {
           OR: SEARCHABLE.map((field) => ({
@@ -2063,7 +4328,8 @@ export async function listProduct({ page, pageSize, sort, q }: ListQuery) {
         }
       : {}
   ) as Prisma.ProductWhereInput;
-  const [total, data] = await Promise.all([
+  const where: Prisma.ProductWhereInput = { ...search };
+  const [total, rows] = await Promise.all([
     prisma.product.count({ where }),
     prisma.product.findMany({
       where,
@@ -2072,17 +4338,22 @@ export async function listProduct({ page, pageSize, sort, q }: ListQuery) {
       take: pageSize,
     }),
   ]);
-  return { data, meta: { page, pageSize, total } };
+  return { data: rows, meta: { page, pageSize, total } };
 }
 
-export async function getProduct(id: string) {
-  const record = await prisma.product.findUnique({ where: { id } });
+export async function getProduct(id: string, user: AuthUser) {
+  const record = await prisma.product.findFirst({
+    where: { id },
+  });
   if (!record) throw new HttpError(404, 'NOT_FOUND', 'Product không tồn tại');
   return record;
 }
 
-export function createProduct(input: ProductInput) {
-  return prisma.product.create({ data: input });
+export async function createProduct(input: ProductInput, user: AuthUser) {
+  const record = await prisma.product.create({
+    data: input,
+  });
+  return record;
 }
 
 /** Cập nhật toàn bộ: field tùy chọn không gửi sẽ về null */
@@ -2093,14 +4364,19 @@ const CLEARED = {
   releasedAt: null,
 };
 
-export function updateProduct(id: string, input: ProductInput) {
-  return prisma.product.update({
+export async function updateProduct(
+  id: string,
+  input: ProductInput,
+  user: AuthUser,
+) {
+  const record = await prisma.product.update({
     where: { id },
     data: { ...CLEARED, ...input },
   });
+  return record;
 }
 
-export async function deleteProduct(id: string) {
+export async function deleteProduct(id: string, user: AuthUser) {
   await prisma.product.delete({ where: { id } });
 }
 ",
@@ -2109,26 +4385,39 @@ export async function deleteProduct(id: string) {
   {
     "content": "import type { Request, Response } from 'express';
 import { parseListQuery } from '../../lib/query';
+import { currentUser } from '../../middleware/auth';
 import * as service from './supplier.service';
 
 export async function list(req: Request, res: Response) {
-  res.json(await service.listSupplier(parseListQuery(req.query)));
+  res.json(
+    await service.listSupplier(parseListQuery(req.query), currentUser(req)),
+  );
 }
 
 export async function get(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.getSupplier(req.params.id) });
+  res.json({
+    data: await service.getSupplier(req.params.id, currentUser(req)),
+  });
 }
 
 export async function create(req: Request, res: Response) {
-  res.status(201).json({ data: await service.createSupplier(req.body) });
+  res
+    .status(201)
+    .json({ data: await service.createSupplier(req.body, currentUser(req)) });
 }
 
 export async function update(req: Request<{ id: string }>, res: Response) {
-  res.json({ data: await service.updateSupplier(req.params.id, req.body) });
+  res.json({
+    data: await service.updateSupplier(
+      req.params.id,
+      req.body,
+      currentUser(req),
+    ),
+  });
 }
 
 export async function remove(req: Request<{ id: string }>, res: Response) {
-  await service.deleteSupplier(req.params.id);
+  await service.deleteSupplier(req.params.id, currentUser(req));
   res.status(204).end();
 }
 ",
@@ -2136,29 +4425,39 @@ export async function remove(req: Request<{ id: string }>, res: Response) {
   },
   {
     "content": "import { Router } from 'express';
+import { authorize } from '../../middleware/rbac';
 import { validateBody } from '../../middleware/validate';
 import * as controller from './supplier.controller';
 import { supplierInputSchema } from './supplier.schema';
 
 export const supplierRouter = Router();
 
-// Tuần 4: thêm authorize('Supplier', 'R' | 'C' | 'U' | 'D') trước từng handler.
-supplierRouter.get('/', controller.list);
-supplierRouter.get('/:id', controller.get);
-supplierRouter.post('/', validateBody(supplierInputSchema), controller.create);
+supplierRouter.get('/', authorize('Supplier', 'read'), controller.list);
+supplierRouter.get('/:id', authorize('Supplier', 'read'), controller.get);
+supplierRouter.post(
+  '/',
+  authorize('Supplier', 'create'),
+  validateBody(supplierInputSchema),
+  controller.create,
+);
 supplierRouter.put(
   '/:id',
+  authorize('Supplier', 'update'),
   validateBody(supplierInputSchema),
   controller.update,
 );
-supplierRouter.delete('/:id', controller.remove);
+supplierRouter.delete(
+  '/:id',
+  authorize('Supplier', 'delete'),
+  controller.remove,
+);
 ",
     "path": "backend/src/modules/supplier/supplier.routes.ts",
   },
   {
     "content": "import { z } from 'zod';
 
-/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt do server quản lý nên bị bỏ qua */
+/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt, ownerId do server quản lý nên bị bỏ qua. Field ref gửi bằng \`<tên>Id\` */
 export const supplierInputSchema = z.object({
   companyName: z.string().min(1).max(255),
   active: z.boolean().default(true),
@@ -2173,6 +4472,8 @@ export type SupplierInput = z.infer<typeof supplierInputSchema>;
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
 import { parseSort, type ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
+import { ownerScope } from '../../lib/scope';
 import type { SupplierInput } from './supplier.schema';
 
 const SORTABLE = [
@@ -2185,8 +4486,11 @@ const SORTABLE = [
 
 const SEARCHABLE = ['companyName'] as const;
 
-export async function listSupplier({ page, pageSize, sort, q }: ListQuery) {
-  const where = (
+export async function listSupplier(
+  { page, pageSize, sort, q }: ListQuery,
+  user: AuthUser,
+) {
+  const search = (
     q && SEARCHABLE.length > 0
       ? {
           OR: SEARCHABLE.map((field) => ({
@@ -2195,7 +4499,8 @@ export async function listSupplier({ page, pageSize, sort, q }: ListQuery) {
         }
       : {}
   ) as Prisma.SupplierWhereInput;
-  const [total, data] = await Promise.all([
+  const where: Prisma.SupplierWhereInput = { ...search, ...ownerScope(user) };
+  const [total, rows] = await Promise.all([
     prisma.supplier.count({ where }),
     prisma.supplier.findMany({
       where,
@@ -2204,34 +4509,272 @@ export async function listSupplier({ page, pageSize, sort, q }: ListQuery) {
       take: pageSize,
     }),
   ]);
-  return { data, meta: { page, pageSize, total } };
+  return { data: rows, meta: { page, pageSize, total } };
 }
 
-export async function getSupplier(id: string) {
-  const record = await prisma.supplier.findUnique({ where: { id } });
+export async function getSupplier(id: string, user: AuthUser) {
+  const record = await prisma.supplier.findFirst({
+    where: { id, ...ownerScope(user) },
+  });
   if (!record) throw new HttpError(404, 'NOT_FOUND', 'Supplier không tồn tại');
   return record;
 }
 
-export function createSupplier(input: SupplierInput) {
-  return prisma.supplier.create({ data: input });
+export async function createSupplier(input: SupplierInput, user: AuthUser) {
+  const record = await prisma.supplier.create({
+    data: { ...input, ownerId: user.id },
+  });
+  return record;
 }
 
 /** Cập nhật toàn bộ: field tùy chọn không gửi sẽ về null */
 const CLEARED = {};
 
-export function updateSupplier(id: string, input: SupplierInput) {
-  return prisma.supplier.update({
+export async function updateSupplier(
+  id: string,
+  input: SupplierInput,
+  user: AuthUser,
+) {
+  await getSupplier(id, user);
+  const record = await prisma.supplier.update({
     where: { id },
     data: { ...CLEARED, ...input },
   });
+  return record;
 }
 
-export async function deleteSupplier(id: string) {
+export async function deleteSupplier(id: string, user: AuthUser) {
+  await getSupplier(id, user);
   await prisma.supplier.delete({ where: { id } });
 }
 ",
     "path": "backend/src/modules/supplier/supplier.service.ts",
+  },
+  {
+    "content": "import { Router, type Request, type Response } from 'express';
+import { parseListQuery } from '../../lib/query';
+import { currentUser } from '../../middleware/auth';
+import { validateBody } from '../../middleware/validate';
+import * as schema from './users.schema';
+import * as service from './users.service';
+
+export const usersRouter = Router();
+
+usersRouter.get('/', async (req: Request, res: Response) => {
+  res.json(await service.listUsers(parseListQuery(req.query)));
+});
+
+usersRouter.post(
+  '/',
+  validateBody(schema.createUserSchema),
+  async (req: Request, res: Response) => {
+    res
+      .status(201)
+      .json({ data: await service.createUser(currentUser(req), req.body) });
+  },
+);
+
+usersRouter.put(
+  '/:id/role',
+  validateBody(schema.setRoleSchema),
+  async (req: Request<{ id: string }>, res: Response) => {
+    res.json({
+      data: await service.setUserRole(
+        currentUser(req),
+        req.params.id,
+        req.body.role,
+      ),
+    });
+  },
+);
+
+usersRouter.put(
+  '/:id/status',
+  validateBody(schema.setStatusSchema),
+  async (req: Request<{ id: string }>, res: Response) => {
+    res.json({
+      data: await service.setUserStatus(
+        currentUser(req),
+        req.params.id,
+        req.body.active,
+      ),
+    });
+  },
+);
+",
+    "path": "backend/src/modules/users/users.routes.ts",
+  },
+  {
+    "content": "import { z } from 'zod';
+import { emailSchema, passwordSchema } from '../auth/auth.schema';
+
+export const createUserSchema = z.object({
+  email: emailSchema,
+  password: passwordSchema,
+  role: z.string().min(1),
+});
+
+export const setRoleSchema = z.object({
+  role: z.string().min(1),
+});
+
+export const setStatusSchema = z.object({
+  active: z.boolean(),
+});
+",
+    "path": "backend/src/modules/users/users.schema.ts",
+  },
+  {
+    "content": "import { prisma } from '../../lib/prisma';
+import type { ListQuery } from '../../lib/query';
+import type { AuthUser } from '../../middleware/auth';
+import { HttpError } from '../../middleware/errorHandler';
+import { hashPassword } from '../auth/auth.service';
+import { ROLES, roleRank } from '../auth/permissions';
+
+const PUBLIC_FIELDS = {
+  id: true,
+  email: true,
+  role: true,
+  active: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const forbidden = (message: string) => new HttpError(403, 'FORBIDDEN', message);
+
+function assertKnownRole(role: string) {
+  if (!ROLES.includes(role)) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
+      {
+        path: 'role',
+        message: \`Role "\${role}" không tồn tại, hợp lệ: \${ROLES.join(', ')}\`,
+      },
+    ]);
+  }
+}
+
+/** Chỉ được gán role thấp hơn role của mình (số hạng lớn hơn) */
+function assertCanAssign(actor: AuthUser, role: string) {
+  assertKnownRole(role);
+  if (roleRank(role) <= roleRank(actor.role)) {
+    throw forbidden('Không thể gán role cao hơn hoặc bằng role của bạn');
+  }
+}
+
+/** Không tự thao tác trên mình và không thao tác trên tài khoản cùng cấp hoặc cao hơn */
+async function loadManageable(actor: AuthUser, id: string) {
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: PUBLIC_FIELDS,
+  });
+  if (!target) throw new HttpError(404, 'NOT_FOUND', 'Tài khoản không tồn tại');
+  if (target.id === actor.id)
+    throw forbidden('Không thể tự đổi role hoặc khóa chính mình');
+  if (roleRank(target.role) <= roleRank(actor.role)) {
+    throw forbidden(
+      'Không thể thao tác trên tài khoản có role cao hơn hoặc bằng bạn',
+    );
+  }
+  return target;
+}
+
+export async function listUsers({ page, pageSize, q }: ListQuery) {
+  const where = q ? { email: { contains: q.toLowerCase() } } : {};
+  const [total, data] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      select: PUBLIC_FIELDS,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+  return { data, meta: { page, pageSize, total } };
+}
+
+export async function createUser(
+  actor: AuthUser,
+  input: { email: string; password: string; role: string },
+) {
+  assertCanAssign(actor, input.role);
+  return prisma.user.create({
+    data: {
+      email: input.email,
+      passwordHash: await hashPassword(input.password),
+      role: input.role,
+    },
+    select: PUBLIC_FIELDS,
+  });
+}
+
+export async function setUserRole(actor: AuthUser, id: string, role: string) {
+  await loadManageable(actor, id);
+  assertCanAssign(actor, role);
+  return prisma.user.update({
+    where: { id },
+    data: { role },
+    select: PUBLIC_FIELDS,
+  });
+}
+
+/** Khóa tài khoản thì thu hồi luôn mọi refresh token của nó */
+export async function setUserStatus(
+  actor: AuthUser,
+  id: string,
+  active: boolean,
+) {
+  await loadManageable(actor, id);
+  const [user] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id },
+      data: { active },
+      select: PUBLIC_FIELDS,
+    }),
+    ...(active
+      ? []
+      : [prisma.refreshToken.deleteMany({ where: { userId: id } })]),
+  ]);
+  return user;
+}
+",
+    "path": "backend/src/modules/users/users.service.ts",
+  },
+  {
+    "content": "import { env } from './config/env';
+import { prisma } from './lib/prisma';
+import { hashPassword } from './modules/auth/auth.service';
+
+/** Tạo admin đầu tiên từ ADMIN_EMAIL/ADMIN_PASSWORD; bỏ qua nếu đã có user, không bao giờ ghi đè mật khẩu */
+async function main() {
+  if ((await prisma.user.count()) > 0) {
+    console.log('Đã có tài khoản, bỏ qua seed admin');
+    return;
+  }
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = env;
+  if (!email || !password) {
+    console.warn('Chưa đặt ADMIN_EMAIL và ADMIN_PASSWORD nên chưa tạo admin');
+    return;
+  }
+  await prisma.user.create({
+    data: {
+      email: email.trim().toLowerCase(),
+      passwordHash: await hashPassword(password),
+      role: 'admin',
+    },
+  });
+  console.log('Đã tạo tài khoản admin', email);
+}
+
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());
+",
+    "path": "backend/src/seed.ts",
   },
   {
     "content": "import { createApp } from './app';

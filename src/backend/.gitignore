@@ -2,3 +2,7 @@
 /dist
 /coverage
 *.tsbuildinfo
+
+# Test e2e của code sinh ra nằm trong test/generated, không phải output
+!/test/generated/
+!/test/generated/*

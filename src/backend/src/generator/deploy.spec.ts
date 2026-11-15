@@ -1,4 +1,4 @@
-import { schoolAdminSample } from '@codeflow/schema';
+import { inventorySample, schoolAdminSample } from '@codeflow/schema';
 import { unzipSync } from 'fflate';
 import { dbProfiles } from './db-profiles';
 import { generate, generateZip } from './pipeline';
@@ -83,8 +83,8 @@ describe('triển khai UserApp', () => {
 
   it('mysql dùng profile mysql cho compose, prisma và .env', async () => {
     const mysql = {
-      ...schoolAdminSample,
-      meta: { ...schoolAdminSample.meta, database: 'mysql' },
+      ...inventorySample,
+      meta: { ...inventorySample.meta, database: 'mysql' },
     };
     const files = await byPath(mysql);
     expect(files.get('docker-compose.yml')).toContain("'mysqladmin', 'ping'");
@@ -94,6 +94,7 @@ describe('triển khai UserApp', () => {
     expect(files.get('.env.example')).toContain('DB_PORT=3306');
     const prisma = files.get('backend/prisma/schema.prisma')!;
     expect(prisma).toContain('provider = "mysql"');
+    expect(prisma).toMatch(/description String\? @db\.Text/);
   });
 
   it('registry có đủ profile theo meta.database', () => {
