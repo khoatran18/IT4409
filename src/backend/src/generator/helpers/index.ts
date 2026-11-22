@@ -2,6 +2,7 @@ import type { FieldType } from '@codeflow/schema';
 import { camelCase, kebabCase, pascalCase, plural } from './case';
 import { json, prismaDefault, zodExpr } from './field';
 import { pageComponents, pageJsx } from './jsx';
+import { workflowCode } from './workflow';
 
 const PRISMA_TYPES: Record<FieldType, string> = {
   string: 'String',
@@ -27,6 +28,7 @@ export const helpers = {
   prismaDefault,
   pageJsx,
   pageComponents,
+  workflowCode,
 };
 
 export { camelCase, kebabCase, pascalCase, plural };
