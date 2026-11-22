@@ -1,5 +1,6 @@
 import type { Entity } from '@codeflow/schema'
 import type { PropDef } from '../../../core/registry'
+import { fieldChoices } from './field-choices'
 
 export interface FieldProps {
   name: string
@@ -87,7 +88,16 @@ export function PropControl({ name, def, value, entities, entity, routes = [], o
       )
     case 'fieldList':
       return entity ? (
-        <CheckList choices={entity.fields.map((f) => f.name)} value={listOf(value)} onChange={onChange} />
+        <CheckList choices={fieldChoices(entity, false, def.includeSystem)} value={listOf(value)} onChange={onChange} />
+      ) : (
+        <span className="hint">Chọn entity trước</span>
+      )
+    case 'field':
+      return entity ? (
+        <select id={`prop-${name}`} value={String(value ?? '')} onChange={(e) => onChange(e.target.value || undefined)}>
+          <option value="">-- chọn field --</option>
+          {fieldChoices(entity, def.numeric, def.includeSystem).map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
       ) : (
         <span className="hint">Chọn entity trước</span>
       )

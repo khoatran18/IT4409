@@ -35,7 +35,7 @@ function PropsForm({ node, def }: { node: ComponentNode; def: ComponentDef }) {
   function change(name: string, propDef: PropDef, value: unknown) {
     // Đổi entity thì các cột đã chọn không còn hợp lệ
     const dependent =
-      propDef.type === 'entityRef' ? Object.entries(def.props).filter(([, p]) => p.type === 'fieldList').map(([n]) => n) : []
+      propDef.type === 'entityRef' ? Object.entries(def.props).filter(([, p]) => p.type === 'fieldList' || p.type === 'field').map(([n]) => n) : []
     if (value === undefined) {
       resetProps(node.id, [name, ...dependent])
       return
