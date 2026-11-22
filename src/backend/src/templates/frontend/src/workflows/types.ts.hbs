@@ -1,0 +1,10 @@
+export type MessageKind = 'success' | 'error' | 'info'
+
+export interface WorkflowContext {
+  /** Giá trị các ô nhập của trang hoặc dữ liệu form */
+  values: Record<string, unknown>
+  /** Tham số của sự kiện, ví dụ `id` của dòng vừa bấm trong Table */
+  params?: Record<string, unknown>
+  navigate: (to: string) => void
+  message: (kind: MessageKind, text: string) => void
+}
