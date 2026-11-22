@@ -1,0 +1,51 @@
+{{#if auth.allowSelfRegister}}
+import { useState, type FormEvent } from 'react'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { parseApiError } from '../api/errors'
+import { useAuth } from './AuthContext'
+
+const style = { padding: 24, maxWidth: 360 }
+const formStyle = { display: 'grid', gap: 12 }
+const MIN_PASSWORD = 8
+
+export default function RegisterPage() {
+  const { user, register } = useAuth()
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+
+  if (user) return <Navigate to="/" replace />
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    if (password.length < MIN_PASSWORD) return setError(`Mật khẩu cần ít nhất ${MIN_PASSWORD} ký tự`)
+    if (password !== confirm) return setError('Mật khẩu nhập lại không khớp')
+    try {
+      await register(email, password)
+      navigate('/', { replace: true })
+    } catch (err) {
+      const info = parseApiError(err)
+      setError(info.status === 409 ? 'Email đã được đăng ký' : info.message)
+    }
+  }
+
+  return (
+    <main style={style}>
+      <h1>Đăng ký</h1>
+      <form style={formStyle} onSubmit={handleSubmit}>
+        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input type="password" placeholder="Mật khẩu" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <input type="password" placeholder="Nhập lại mật khẩu" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+        {error && <span role="alert">{error}</span>}
+        <button type="submit">Đăng ký</button>
+        <span>
+          Đã có tài khoản? <Link to="/login">Đăng nhập</Link>
+        </span>
+      </form>
+    </main>
+  )
+}
+{{/if}}

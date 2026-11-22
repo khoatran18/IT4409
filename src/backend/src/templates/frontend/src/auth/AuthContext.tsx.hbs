@@ -24,6 +24,10 @@ interface AuthState {
   /** Quyền của role hiện tại trên entity; admin luôn được phép */
   can: (entity: string, action: EntityAction) => boolean
   login: (email: string, password: string) => Promise<void>
+{{#if auth.allowSelfRegister}}
+  register: (email: string, password: string) => Promise<void>
+{{/if}}
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   logout: () => void
 }
 
@@ -42,6 +46,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await api.post('/auth/login', { email, password })
     setToken(res.data.data.accessToken)
     setUser(res.data.data.user as AuthUser)
+  }, [])
+
+{{#if auth.allowSelfRegister}}
+  const register = useCallback(async (email: string, password: string) => {
+    const res = await api.post('/auth/register', { email, password })
+    setToken(res.data.data.accessToken)
+    setUser(res.data.data.user as AuthUser)
+  }, [])
+
+{{/if}}
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    await api.post('/auth/change-password', { currentPassword, newPassword })
   }, [])
 
   useEffect(() => {
@@ -63,7 +79,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user],
   )
 
-  const value = useMemo(() => ({ user, loading, can, login, logout }), [user, loading, can, login, logout])
+  const value = useMemo(
+    () => ({ user, loading, can, login, {{#if auth.allowSelfRegister}}register, {{/if}}changePassword, logout }),
+    [user, loading, can, login, {{#if auth.allowSelfRegister}}register, {{/if}}changePassword, logout],
+  )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
