@@ -128,6 +128,7 @@ register({
     columns: { type: 'fieldList', required: true },
     pageSize: { type: 'number', default: 10 },
     actions: { type: 'stringList', choices: ['edit', 'delete'], default: ['edit', 'delete'] },
+    filterFields: { type: 'fieldList', includeSystem: true },
   },
   events: ['onRowClick'],
   template: 'src/components/Table.tsx.hbs',
@@ -144,4 +145,20 @@ register({
   },
   events: ['onSubmit'],
   template: 'src/components/Form.tsx.hbs',
+})
+
+register({
+  type: 'Stat',
+  label: 'Stat',
+  category: 'Data',
+  props: {
+    entity: { type: 'entityRef', required: true },
+    metric: { type: 'enum', options: ['count', 'sum', 'avg', 'min', 'max'], default: 'count' },
+    field: { type: 'field', numeric: true },
+    label: { type: 'string' },
+    filterField: { type: 'field', includeSystem: true },
+    filterValue: { type: 'string' },
+  },
+  events: [],
+  template: 'src/components/Stat.tsx.hbs',
 })
