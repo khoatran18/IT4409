@@ -3,6 +3,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { resolveProps } from '../registry'
 import { usePreview } from './context'
 import type { RendererProps } from './registry'
+import { applyFilters, computeStat, filterableFields, STAT_METRICS, type FilterInput, type StatMetric } from './data-logic'
 import { formatCell, sampleRows, sampleValue, type SampleRow } from './sample-data'
 
 function useEntity(name: unknown): Entity | undefined {
@@ -18,6 +19,31 @@ function Warning({ children }: { children: string }) {
   return <div className="rp-unknown">{children}</div>
 }
 
+/** Ô lọc theo kiểu field, cùng cách chia như bộ lọc của app sinh ra */
+function FilterControl({ field, value, onChange }: { field: Field; value: FilterInput | undefined; onChange: (v: FilterInput) => void }) {
+  const text = typeof value === 'string' ? value : ''
+  if (field.type === 'enum' || field.type === 'boolean' || field.type === 'ref') {
+    const options = field.type === 'boolean' ? ['true', 'false'] : field.type === 'ref' ? refOptions(field) : (field.options ?? [])
+    return (
+      <select aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Tất cả</option>
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    )
+  }
+  if (field.type === 'number' || field.type === 'date') {
+    const range = typeof value === 'object' ? value : {}
+    const type = field.type === 'date' ? 'date' : 'number'
+    return (
+      <span className="rp-range">
+        <input type={type} aria-label={`${field.name} từ`} value={range.from ?? ''} onChange={(e) => onChange({ ...range, from: e.target.value })} />
+        <input type={type} aria-label={`${field.name} đến`} value={range.to ?? ''} onChange={(e) => onChange({ ...range, to: e.target.value })} />
+      </span>
+    )
+  }
+  return <input type="search" aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)} />
+}
+
 export function DataTable({ node }: RendererProps) {
   const props = resolveProps(node)
   const { notify, fire } = usePreview()
@@ -26,6 +52,7 @@ export function DataTable({ node }: RendererProps) {
   const [rows, setRows] = useState<SampleRow[]>(seed)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const [filters, setFilters] = useState<Record<string, FilterInput | undefined>>({})
 
   if (!entity) return <Warning>Table: chưa chọn entity</Warning>
   const columns = strings(props.columns).filter((c) => entity.fields.some((f) => f.name === c))
@@ -34,9 +61,11 @@ export function DataTable({ node }: RendererProps) {
   const actions = strings(props.actions)
   const pageSize = Math.max(1, Number(props.pageSize) || 10)
   const needle = query.trim().toLowerCase()
+  const filterFields = filterableFields(entity).filter((f) => strings(props.filterFields).includes(f.name))
+  const matched = applyFilters(entity, rows, filters)
   const filtered = needle
-    ? rows.filter((row) => columns.some((c) => formatCell(row[c]).toLowerCase().includes(needle)))
-    : rows
+    ? matched.filter((row) => columns.some((c) => formatCell(row[c]).toLowerCase().includes(needle)))
+    : matched
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const current = Math.min(page, pages)
   const visible = filtered.slice((current - 1) * pageSize, current * pageSize)
@@ -53,6 +82,26 @@ export function DataTable({ node }: RendererProps) {
           setPage(1)
         }}
       />
+      {filterFields.length > 0 && (
+        <div className="rp-filters">
+          {filterFields.map((field) => (
+            <label key={field.name} className="rp-filter">
+              <span>{field.name}</span>
+              <FilterControl
+                field={field}
+                value={filters[field.name]}
+                onChange={(v) => {
+                  setFilters((all) => ({ ...all, [field.name]: v }))
+                  setPage(1)
+                }}
+              />
+            </label>
+          ))}
+          <button type="button" onClick={() => { setFilters({}); setPage(1) }}>
+            Xóa bộ lọc
+          </button>
+        </div>
+      )}
       <table className="rp-table">
         <thead>
           <tr>
@@ -193,5 +242,30 @@ export function DataForm({ node }: RendererProps) {
       ))}
       <button type="submit" className="rp-button rp-primary">{String(props.submitText ?? 'Lưu')}</button>
     </form>
+  )
+}
+
+const formatStat = (value: number | null) =>
+  value === null ? '-' : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value)
+
+/** Thẻ thống kê: tính trên dữ liệu mẫu của preview, cùng quy tắc với `/stats` của app sinh ra */
+export function StatCard({ node }: RendererProps) {
+  const props = resolveProps(node)
+  const entity = useEntity(props.entity)
+  const rows = useMemo(() => (entity ? sampleRows(entity) : []), [entity])
+  if (!entity) return <Warning>Stat: chưa chọn entity</Warning>
+
+  const metric = STAT_METRICS.includes(props.metric as StatMetric) ? (props.metric as StatMetric) : 'count'
+  const field = typeof props.field === 'string' ? props.field : undefined
+  if (metric !== 'count' && !entity.fields.some((f) => f.name === field && f.type === 'number')) {
+    return <Warning>{`Stat: ${metric} cần chọn field kiểu number`}</Warning>
+  }
+  const filter = props.filterField ? { field: String(props.filterField), value: String(props.filterValue ?? '') } : undefined
+  const label = props.label ? String(props.label) : metric === 'count' ? `Số ${entity.name}` : `${metric} ${field}`
+  return (
+    <div className="rp-stat">
+      <div className="rp-stat-label">{label}</div>
+      <div className="rp-stat-value">{formatStat(computeStat(entity, rows, metric, field, filter))}</div>
+    </div>
   )
 }
