@@ -1,0 +1,145 @@
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { api } from '../api/client'
+import { errorMessage } from '../api/errors'
+import type { ListMeta } from '../api/types'
+import { useAuth } from './AuthContext'
+
+interface UserRow {
+  id: string
+  email: string
+  role: string
+  active: boolean
+}
+
+/** Role gán được: mọi role trừ admin (admin duy nhất là tài khoản seed), theo thứ bậc từ cao xuống thấp */
+const ASSIGNABLE_ROLES: string[] = {{{json roles}}}.filter((role: string) => role !== 'admin')
+const PAGE_SIZE = 10
+
+const pageStyle: CSSProperties = { padding: 24 }
+const formStyle: CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }
+const tableStyle: CSSProperties = { width: '100%', borderCollapse: 'collapse' }
+const pagerStyle: CSSProperties = { display: 'flex', gap: 8, marginTop: 16, alignItems: 'center' }
+const cellStyle: CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #ddd', textAlign: 'left' }
+
+/** Quản lý tài khoản (chỉ admin): tạo, gán role, khóa/mở khóa. Quy tắc thứ bậc do server kiểm tra. */
+export default function UsersPage() {
+  const { user: me } = useAuth()
+  const [rows, setRows] = useState<UserRow[]>([])
+  const [meta, setMeta] = useState<ListMeta>({ page: 1, pageSize: PAGE_SIZE, total: 0 })
+  const [page, setPage] = useState(1)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [role, setRole] = useState(ASSIGNABLE_ROLES[ASSIGNABLE_ROLES.length - 1] ?? 'user')
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get<{ data: UserRow[]; meta: ListMeta }>('/users', { params: { page, pageSize: PAGE_SIZE } })
+      .then((res) => {
+        if (cancelled) return
+        setRows(res.data.data)
+        setMeta(res.data.meta)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [page, reloadKey])
+
+  async function run(action: () => Promise<unknown>) {
+    setError('')
+    try {
+      await action()
+      setReloadKey((n) => n + 1)
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  function handleCreate(e: FormEvent) {
+    e.preventDefault()
+    void run(async () => {
+      await api.post('/users', { email, password, role })
+      setEmail('')
+      setPassword('')
+    })
+  }
+
+  const pages = Math.max(1, Math.ceil(meta.total / meta.pageSize))
+
+  return (
+    <main style={pageStyle}>
+      <h1>Người dùng</h1>
+      <form style={formStyle} onSubmit={handleCreate}>
+        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input type="password" placeholder="Mật khẩu (ít nhất 8 ký tự)" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role của tài khoản mới">
+          {ASSIGNABLE_ROLES.map((r) => (
+            <option key={r}>{r}</option>
+          ))}
+        </select>
+        <button type="submit">Tạo tài khoản</button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <table style={tableStyle}>
+        <thead>
+          <tr>
+            <th style={cellStyle}>Email</th>
+            <th style={cellStyle}>Role</th>
+            <th style={cellStyle}>Trạng thái</th>
+            <th style={cellStyle} />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const self = row.id === me?.id
+            const manageable = !self && row.role !== 'admin'
+            return (
+              <tr key={row.id}>
+                <td style={cellStyle}>{row.email}</td>
+                <td style={cellStyle}>
+                  {manageable ? (
+                    <select
+                      value={row.role}
+                      aria-label={`Role của ${row.email}`}
+                      onChange={(e) => void run(() => api.put(`/users/${row.id}/role`, { role: e.target.value }))}
+                    >
+                      {ASSIGNABLE_ROLES.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    row.role
+                  )}
+                </td>
+                <td style={cellStyle}>{row.active ? 'Hoạt động' : 'Đã khóa'}</td>
+                <td style={cellStyle}>
+                  {manageable && (
+                    <button type="button" onClick={() => void run(() => api.put(`/users/${row.id}/status`, { active: !row.active }))}>
+                      {row.active ? 'Khóa' : 'Mở khóa'} {row.email}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <div style={pagerStyle}>
+        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+          Trước
+        </button>
+        <span>
+          Trang {meta.page}/{pages}
+        </span>
+        <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+          Sau
+        </button>
+      </div>
+    </main>
+  )
+}
