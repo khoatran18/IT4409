@@ -1,0 +1,53 @@
+import { useEffect, useState, type CSSProperties } from 'react'
+import { errorMessage } from '../api/errors'
+import { findEntity } from '../lib/entities'
+import { singleFilter } from '../lib/filters'
+import { oneOf, str, type Props } from '../runtime/props'
+
+const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const
+
+const cardStyle: CSSProperties = { border: '1px solid #ddd', borderRadius: 8, padding: 16, minWidth: 160 }
+const labelStyle: CSSProperties = { fontSize: 13, color: '#666' }
+const valueStyle: CSSProperties = { fontSize: 28, fontWeight: 600 }
+const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }
+
+/** Thẻ thống kê: gọi `/<entity>/stats` với metric, field và (tùy chọn) một điều kiện lọc. */
+export default function Stat({ props }: { props: Props }) {
+  const info = findEntity(str(props.entity))
+  const metric = oneOf(props.metric, METRICS, 'count')
+  const field = str(props.field)
+  const filterField = str(props.filterField)
+  const filterValue = str(props.filterValue)
+  const [value, setValue] = useState<number | null | undefined>(undefined)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!info) return
+    let cancelled = false
+    info.api
+      .stats({
+        metric,
+        field: metric === 'count' ? undefined : field,
+        filter: singleFilter(info.fields, filterField, filterValue),
+      })
+      .then((result) => {
+        if (!cancelled) setValue(result)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [info, metric, field, filterField, filterValue])
+
+  if (!info) return <p style={errorStyle}>Stat: entity "{str(props.entity)}" không tồn tại</p>
+  const shown = value === undefined ? '...' : value === null ? '-' : new Intl.NumberFormat('vi-VN').format(value)
+  return (
+    <div style={cardStyle}>
+      <div style={labelStyle}>{str(props.label, metric === 'count' ? `Số ${info.name}` : `${metric} ${field}`)}</div>
+      <div style={valueStyle}>{error ? '!' : shown}</div>
+      {error && <div role="alert" style={errorStyle}>{error}</div>}
+    </div>
+  )
+}

@@ -1,4 +1,4 @@
-import type { ListParams, ListResult } from '../api/types'
+import type { ListParams, ListResult, StatsParams } from '../api/types'
 {{#each entities}}
 import { {{this.camel}}Api } from '../api/{{this.kebab}}.api'
 import { {{this.camel}}Fields } from '../types/{{this.kebab}}'
@@ -11,6 +11,7 @@ export type Row = Record<string, unknown> & { id: string }
 export interface EntityApi {
   list: (params?: ListParams) => Promise<ListResult<Row>>
   get: (id: string) => Promise<Row>
+  stats: (params: StatsParams) => Promise<number | null>
   create: (input: Record<string, unknown>) => Promise<Row>
   update: (id: string, input: Record<string, unknown>) => Promise<Row>
   remove: (id: string) => Promise<void>
