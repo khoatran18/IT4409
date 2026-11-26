@@ -15,10 +15,8 @@ const toastColors: Record<MessageKind, string> = { success: '#15803d', error: '#
 const toastStyle: CSSProperties = { position: 'fixed', top: 16, right: 16, padding: '8px 14px', borderRadius: 6, color: '#fff', zIndex: 1000 }
 const toastStyleOf = (kind: MessageKind): CSSProperties => ({ ...toastStyle, background: toastColors[kind] })
 
-export function PageStateProvider({ children }: { children?: ReactNode }) {
-  const [values, setValues] = useState<Record<string, unknown>>({})
-  const setValue = useCallback((name: string, value: unknown) => setValues((all) => ({ ...all, [name]: value })), [])
-  const state = useMemo(() => ({ values, setValue }), [values, setValue])
+/** Thông báo của workflow. Đặt ở layout (ngoài từng trang) để vẫn hiện sau khi workflow chuyển trang. */
+export function MessageProvider({ children }: { children?: ReactNode }) {
   const [toast, setToast] = useState<{ kind: MessageKind; text: string } | null>(null)
   const message = useCallback((kind: MessageKind, text: string) => setToast({ kind, text }), [])
   useEffect(() => {
@@ -27,17 +25,22 @@ export function PageStateProvider({ children }: { children?: ReactNode }) {
     return () => clearTimeout(timer)
   }, [toast])
   return (
-    <PageContext.Provider value={state}>
-      <MessageContext.Provider value={message}>
-        {children}
-        {toast && (
-          <div role={toast.kind === 'error' ? 'alert' : 'status'} style={toastStyleOf(toast.kind)}>
-            {toast.text}
-          </div>
-        )}
-      </MessageContext.Provider>
-    </PageContext.Provider>
+    <MessageContext.Provider value={message}>
+      {children}
+      {toast && (
+        <div role={toast.kind === 'error' ? 'alert' : 'status'} style={toastStyleOf(toast.kind)}>
+          {toast.text}
+        </div>
+      )}
+    </MessageContext.Provider>
   )
+}
+
+export function PageStateProvider({ children }: { children?: ReactNode }) {
+  const [values, setValues] = useState<Record<string, unknown>>({})
+  const setValue = useCallback((name: string, value: unknown) => setValues((all) => ({ ...all, [name]: value })), [])
+  const state = useMemo(() => ({ values, setValue }), [values, setValue])
+  return <PageContext.Provider value={state}>{children}</PageContext.Provider>
 }
 
 export function usePageState(): PageState {
