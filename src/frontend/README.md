@@ -26,3 +26,13 @@ pnpm --filter frontend lint
 | `src/features/design` | Canvas, pages, Properties và preview |
 | `src/features/workflow` | Workflow editor dùng React Flow |
 | `src/shared` | API client, token, lỗi và UI dùng chung |
+## Thêm component
+
+1. Khai báo component và props trong `src/core/registry/components.ts`.
+2. Viết renderer preview trong `src/core/renderer/components.tsx` và đăng ký bằng `registerRenderer`.
+3. Nếu prop cần control mới, cập nhật `src/features/design/properties/PropControl.tsx` và các lựa chọn field liên quan.
+4. Để component xuất hiện trong UserApp sinh ra, thêm template dưới `src/backend/src/templates/frontend/src/components` và khai báo nó trong backend component registry.
+
+## Kiểm tra thay đổi
+
+Sau khi sửa, có thể chạy các lệnh `build`, `test` và `lint` ở trên từ thư mục gốc repo. Test frontend chạy bằng Vitest trong jsdom; thao tác kéo thả và luồng dùng thật vẫn cần kiểm tra trên trình duyệt.
