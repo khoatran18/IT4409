@@ -59,5 +59,11 @@ export interface DeployContext extends DeployOptions {
     /** DATABASE_URL để chạy backend trực tiếp trên máy dev */
     localUrl: string;
     env: { key: string; value: string }[];
+    driver: {
+      importLine: string;
+      adapter: string;
+      dependencies: { name: string; version: string }[];
+      devDependencies: { name: string; version: string }[];
+    };
   };
 }

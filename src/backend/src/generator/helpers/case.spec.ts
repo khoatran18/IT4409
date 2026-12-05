@@ -53,7 +53,7 @@ describe('case helpers', () => {
       'DateTime?',
     );
     expect(prismaField(dbProfiles.mysql.typeMap, field('text', false))).toBe(
-      'String? @db.Text',
+      'String? @db.MediumText',
     );
   });
 

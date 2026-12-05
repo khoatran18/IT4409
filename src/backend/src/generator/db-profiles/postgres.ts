@@ -32,5 +32,11 @@ export const postgres: DbProfile = {
     enum: 'String',
     ref: 'String',
   },
+  driver: {
+    importLine: "import { PrismaPg } from '@prisma/adapter-pg';",
+    adapter: 'new PrismaPg({ connectionString: env.DATABASE_URL })',
+    dependencies: { '@prisma/adapter-pg': '^7.10.0', pg: '^8.16.0' },
+    devDependencies: { '@types/pg': '^8.15.0' },
+  },
   envDefaults: { DB_PORT: '5432' },
 };

@@ -10,6 +10,7 @@ import {
   COMPONENT_REGISTRY,
   RESERVED_ENTITY_NAMES,
   RESERVED_FIELD_NAMES,
+  STAT_METRICS,
   SYSTEM_FIELDS,
 } from './component-registry';
 
@@ -82,6 +83,7 @@ export function checkProject(schema: ProjectSchema): ValidationReport {
   checkRoles(schema, out);
   checkEntities(schema.entities, out);
   checkRelations(schema.entities, out);
+  checkDatabase(schema, out);
   checkPermissions(schema, roles, out);
   checkPages(schema, roles, out);
   checkWorkflows(schema, out);
@@ -223,6 +225,22 @@ function checkRelations(entities: Entity[], out: Collector) {
           `${path}.name`,
           'DUPLICATE',
           `Cột khóa ngoại "${field.name}Id" trùng với một field khác của ${entity.name}`,
+        );
+      }
+    });
+  });
+}
+
+/** Giới hạn riêng của từng loại DB */
+function checkDatabase(schema: ProjectSchema, out: Collector) {
+  if (schema.meta.database !== 'mysql') return;
+  schema.entities.forEach((entity, i) => {
+    entity.fields.forEach((field, j) => {
+      if (field.type === 'text' && field.unique) {
+        out.error(
+          `entities[${i}].fields[${j}].unique`,
+          'INVALID',
+          'MySQL không đặt unique được cho field text, hãy dùng kiểu string',
         );
       }
     });
@@ -421,7 +439,11 @@ function checkComponent(
         );
       }
     }
-    if (node.type === 'Table') checkColumns(node, path, ctx);
+    if (node.type === 'Table') {
+      checkColumns(node, path, ctx);
+      checkTableFilters(node, path, ctx);
+    }
+    if (node.type === 'Stat') checkStat(node, path, ctx);
   }
 
   for (const [event, workflowId] of Object.entries(node.events ?? {})) {
@@ -461,6 +483,126 @@ function checkColumns(
       );
     }
   });
+}
+
+/** Field lọc được: field khai báo (kể cả ref) cùng cột thời gian; field ref lọc theo `<tên>Id` ở API */
+function filterableFields(entity: Entity) {
+  return new Map<string, Field['type']>([
+    ...entity.fields.map((f) => [f.name, f.type] as const),
+    ['createdAt', 'date'],
+    ['updatedAt', 'date'],
+  ]);
+}
+
+/** Bộ lọc cột của Table: `filterFields` là danh sách tên field, mỗi field phải lọc được */
+function checkTableFilters(
+  node: ComponentNode,
+  path: string,
+  ctx: ComponentContext,
+) {
+  const names = node.props.filterFields;
+  if (names === undefined) return;
+  if (!Array.isArray(names)) {
+    ctx.out.error(
+      `${path}.props.filterFields`,
+      'INVALID',
+      'filterFields phải là danh sách tên field',
+    );
+    return;
+  }
+  const entity =
+    typeof node.props.entity === 'string'
+      ? ctx.entities.get(node.props.entity)
+      : undefined;
+  if (!entity) return;
+  const known = filterableFields(entity);
+  const seen = new Set<string>();
+  names.forEach((name, i) => {
+    const at = `${path}.props.filterFields[${i}]`;
+    if (typeof name !== 'string' || !known.has(name)) {
+      ctx.out.error(
+        at,
+        'UNKNOWN_REF',
+        `Field "${String(name)}" không có trong ${entity.name}`,
+      );
+    } else if (seen.has(name)) {
+      ctx.out.error(
+        at,
+        'DUPLICATE',
+        `Field "${name}" bị lặp trong filterFields`,
+      );
+    }
+    seen.add(String(name));
+  });
+}
+
+/**
+ * Thẻ thống kê: `metric` mặc định count; sum/avg/min/max cần `field` kiểu number;
+ * `filterField` và `filterValue` đi cùng nhau để thêm một điều kiện lọc.
+ */
+function checkStat(node: ComponentNode, path: string, ctx: ComponentContext) {
+  const { out } = ctx;
+  const { metric = 'count', field, filterField, filterValue } = node.props;
+  if (
+    typeof metric !== 'string' ||
+    !(STAT_METRICS as readonly string[]).includes(metric)
+  ) {
+    out.error(
+      `${path}.props.metric`,
+      'INVALID',
+      `metric phải là một trong: ${STAT_METRICS.join(', ')}`,
+    );
+    return;
+  }
+  const entity =
+    typeof node.props.entity === 'string'
+      ? ctx.entities.get(node.props.entity)
+      : undefined;
+  if (!entity) return;
+
+  if (metric !== 'count') {
+    if (isBlank(field)) {
+      out.error(
+        `${path}.props.field`,
+        'REQUIRED',
+        `Thống kê ${metric} cần chọn field kiểu number`,
+      );
+    } else if (
+      !entity.fields.some((f) => f.name === field && f.type === 'number')
+    ) {
+      out.error(
+        `${path}.props.field`,
+        'INVALID',
+        `Field "${String(field)}" không phải kiểu number của ${entity.name}`,
+      );
+    }
+  }
+
+  if (isBlank(filterField) !== isBlank(filterValue)) {
+    out.error(
+      `${path}.props.${isBlank(filterField) ? 'filterField' : 'filterValue'}`,
+      'REQUIRED',
+      'filterField và filterValue phải đi cùng nhau',
+    );
+  } else if (!isBlank(filterField)) {
+    const type =
+      typeof filterField === 'string'
+        ? filterableFields(entity).get(filterField)
+        : undefined;
+    if (!type) {
+      out.error(
+        `${path}.props.filterField`,
+        'UNKNOWN_REF',
+        `Field "${String(filterField)}" không có trong ${entity.name}`,
+      );
+    } else if (type === 'number' && Number.isNaN(Number(filterValue))) {
+      out.error(
+        `${path}.props.filterValue`,
+        'INVALID',
+        `Giá trị lọc "${String(filterValue)}" không phải số`,
+      );
+    }
+  }
 }
 
 function checkWorkflows(schema: ProjectSchema, out: Collector) {

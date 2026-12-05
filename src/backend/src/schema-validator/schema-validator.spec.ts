@@ -262,3 +262,120 @@ describe('quan hệ ref', () => {
     ]);
   });
 });
+
+describe('giới hạn theo database', () => {
+  it('MySQL không cho unique trên field text, Postgres cho phép', () => {
+    const schema = clone(inventorySample);
+    schema.entities[0].fields.find((f) => f.name === 'description')!.unique =
+      true;
+    expect(errorsOf(schema)).toEqual([]);
+    schema.meta.database = 'mysql';
+    expectErrors(schema, [
+      { path: 'entities[0].fields[2].unique', code: 'INVALID' },
+    ]);
+  });
+});
+
+describe('Stat và bộ lọc cột của Table', () => {
+  const withComponents = (
+    components: Array<{ id: string; type: string; props: object }>,
+  ) => {
+    const schema = clone(inventorySample);
+    schema.pages[0].components = components as never;
+    return schema;
+  };
+
+  it('chấp nhận Stat count, sum có field number và Table có filterFields', () => {
+    const schema = withComponents([
+      { id: 's1', type: 'Stat', props: { entity: 'Product' } },
+      {
+        id: 's2',
+        type: 'Stat',
+        props: {
+          entity: 'Product',
+          metric: 'sum',
+          field: 'price',
+          filterField: 'category',
+          filterValue: 'Food',
+        },
+      },
+      {
+        id: 't',
+        type: 'Table',
+        props: {
+          entity: 'Product',
+          columns: ['name'],
+          filterFields: ['name', 'category', 'inStock', 'price', 'createdAt'],
+        },
+      },
+    ]);
+    expect(errorsOf(schema)).toEqual([]);
+  });
+
+  it('Stat: thiếu entity, metric lạ, field sai, filter lệch cặp', () => {
+    const schema = withComponents([
+      { id: 'a', type: 'Stat', props: {} },
+      { id: 'b', type: 'Stat', props: { entity: 'Product', metric: 'median' } },
+      { id: 'c', type: 'Stat', props: { entity: 'Product', metric: 'sum' } },
+      {
+        id: 'd',
+        type: 'Stat',
+        props: { entity: 'Product', metric: 'avg', field: 'name' },
+      },
+      {
+        id: 'e',
+        type: 'Stat',
+        props: { entity: 'Product', filterField: 'category' },
+      },
+      {
+        id: 'f',
+        type: 'Stat',
+        props: { entity: 'Product', filterField: 'nope', filterValue: 'x' },
+      },
+      {
+        id: 'g',
+        type: 'Stat',
+        props: { entity: 'Product', filterField: 'price', filterValue: 'abc' },
+      },
+    ]);
+    expectErrors(schema, [
+      { path: 'pages[0].components[0].props.entity', code: 'REQUIRED' },
+      { path: 'pages[0].components[1].props.metric', code: 'INVALID' },
+      { path: 'pages[0].components[2].props.field', code: 'REQUIRED' },
+      { path: 'pages[0].components[3].props.field', code: 'INVALID' },
+      { path: 'pages[0].components[4].props.filterValue', code: 'REQUIRED' },
+      { path: 'pages[0].components[5].props.filterField', code: 'UNKNOWN_REF' },
+      { path: 'pages[0].components[6].props.filterValue', code: 'INVALID' },
+    ]);
+  });
+
+  it('Table: filterFields phải là field có thật và không lặp', () => {
+    const schema = withComponents([
+      {
+        id: 't',
+        type: 'Table',
+        props: {
+          entity: 'Product',
+          columns: ['name'],
+          filterFields: ['name', 'ghost', 'name'],
+        },
+      },
+      {
+        id: 'u',
+        type: 'Table',
+        props: { entity: 'Product', columns: ['name'], filterFields: 'name' },
+      },
+    ]);
+    expectErrors(schema, [
+      {
+        path: 'pages[0].components[0].props.filterFields[1]',
+        code: 'UNKNOWN_REF',
+      },
+      {
+        path: 'pages[0].components[0].props.filterFields[2]',
+        code: 'DUPLICATE',
+      },
+      { path: 'pages[0].components[1].props.filterFields', code: 'INVALID' },
+    ]);
+  });
+});

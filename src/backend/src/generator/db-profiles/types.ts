@@ -9,6 +9,16 @@ export interface DbEnv {
   password: string;
 }
 
+/** Driver adapter của Prisma 7: mỗi loại DB cần một gói riêng */
+export interface DbDriver {
+  /** Câu import trong `lib/prisma.ts` */
+  importLine: string;
+  /** Biểu thức tạo adapter từ `env.DATABASE_URL` */
+  adapter: string;
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+}
+
 export interface DbProfile {
   id: Database;
   prismaProvider: 'postgresql' | 'mysql';
@@ -19,6 +29,7 @@ export interface DbProfile {
   composeService(env: DbEnv): string;
   /** Kiểu Prisma, kèm attribute nếu cần (vd `String @db.Text`) */
   typeMap: Record<FieldType, string>;
+  driver: DbDriver;
   /** Biến môi trường riêng của loại DB, ghi vào .env.example */
   envDefaults: Record<string, string>;
 }

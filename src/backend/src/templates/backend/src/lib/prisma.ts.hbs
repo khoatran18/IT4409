@@ -1,7 +1,7 @@
-import { PrismaPg } from '@prisma/adapter-pg';
+{{{deploy.db.driver.importLine}}}
 import { env } from '../config/env';
 import { PrismaClient } from '../generated/prisma/client';
 
 export const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
+  adapter: {{{deploy.db.driver.adapter}}},
 });

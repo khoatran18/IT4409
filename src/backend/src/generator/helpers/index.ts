@@ -10,6 +10,7 @@ import {
   usesOwnerScope,
   zodExpr,
 } from './field';
+import { pageComponents, pageJsx } from './jsx';
 
 export const helpers = {
   pascalCase,
@@ -27,6 +28,8 @@ export const helpers = {
   refFields,
   incomingRefs,
   usesOwnerScope,
+  pageJsx,
+  pageComponents,
 };
 
 export { prismaField };

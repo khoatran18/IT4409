@@ -1,6 +1,5 @@
 import type { DbProfile } from './types';
 
-/** Khung khai báo; tuần 4 hoàn thiện (template backend hiện chỉ có adapter Postgres) */
 export const mysql: DbProfile = {
   id: 'mysql',
   prismaProvider: 'mysql',
@@ -8,6 +7,7 @@ export const mysql: DbProfile = {
   image: 'mysql:8',
   databaseUrl: (env) =>
     `mysql://${env.user}:${env.password}@${env.host}:${env.port}/${env.name}`,
+  // Healthcheck dùng -h 127.0.0.1: server tạm lúc khởi tạo image không mở TCP, nên chỉ báo healthy khi server thật đã lên
   composeService: (env) => `  db:
     image: mysql:8
     environment:
@@ -20,19 +20,26 @@ export const mysql: DbProfile = {
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
 `,
+  // Cột unique/index của MySQL cần độ dài giới hạn nên string và enum là VARCHAR(255)
   typeMap: {
-    string: 'String',
-    text: 'String @db.Text',
+    string: 'String @db.VarChar(255)',
+    text: 'String @db.MediumText',
     number: 'Float',
     boolean: 'Boolean',
     date: 'DateTime',
-    enum: 'String',
+    enum: 'String @db.VarChar(255)',
     ref: 'String',
+  },
+  driver: {
+    importLine: "import { PrismaMariaDb } from '@prisma/adapter-mariadb';",
+    adapter: 'new PrismaMariaDb(env.DATABASE_URL)',
+    dependencies: { '@prisma/adapter-mariadb': '^7.10.0' },
+    devDependencies: {},
   },
   envDefaults: { DB_PORT: '3306' },
 };

@@ -24,6 +24,10 @@ function displayFieldOf(entity: ProjectSchema['entities'][number]): string {
   );
 }
 
+function packages(map: Record<string, string>) {
+  return Object.entries(map).map(([name, version]) => ({ name, version }));
+}
+
 function buildDeploy(
   database: ProjectSchema['meta']['database'],
   projectName: string,
@@ -61,6 +65,11 @@ function buildDeploy(
         key,
         value,
       })),
+      driver: {
+        ...profile.driver,
+        dependencies: packages(profile.driver.dependencies),
+        devDependencies: packages(profile.driver.devDependencies),
+      },
     },
   };
 }
@@ -95,7 +104,9 @@ export function buildContext(
       ownerOnly: entity.ownerOnly,
       displayField: displayFieldOf(entity),
       fields: entity.fields.map((field) => {
-        const target = field.entity ? entityByName.get(field.entity) : undefined;
+        const target = field.entity
+          ? entityByName.get(field.entity)
+          : undefined;
         return {
           name: field.name,
           type: field.type,
