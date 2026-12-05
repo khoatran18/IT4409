@@ -7,6 +7,7 @@ import { {{entity.camel}}InputSchema } from './{{entity.kebab}}.schema';
 export const {{entity.camel}}Router = Router();
 
 {{entity.camel}}Router.get('/', authorize({{json entity.name}}, 'read'), controller.list);
+{{entity.camel}}Router.get('/stats', authorize({{json entity.name}}, 'read'), controller.stats);
 {{entity.camel}}Router.get('/:id', authorize({{json entity.name}}, 'read'), controller.get);
 {{entity.camel}}Router.post('/', authorize({{json entity.name}}, 'create'), validateBody({{entity.camel}}InputSchema), controller.create);
 {{entity.camel}}Router.put('/:id', authorize({{json entity.name}}, 'update'), validateBody({{entity.camel}}InputSchema), controller.update);

@@ -7,6 +7,10 @@ export async function list(req: Request, res: Response) {
   res.json(await service.list{{entity.pascal}}(parseListQuery(req.query), currentUser(req)));
 }
 
+export async function stats(req: Request, res: Response) {
+  res.json({ data: await service.stats{{entity.pascal}}(req.query, currentUser(req)) });
+}
+
 export async function get(req: Request<{ id: string }>, res: Response) {
   res.json({ data: await service.get{{entity.pascal}}(req.params.id, currentUser(req)) });
 }

@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
+import { buildFilter, parseStatsQuery, type FilterSpecs } from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 {{#if (usesOwnerScope entity)}}
@@ -15,6 +16,24 @@ const SORTABLE = [
 {{/each}}
   'createdAt',
   'updatedAt',
+] as const;
+
+/** Field lọc được bằng `filter[...]`; field ref lọc theo `<tên>Id` như khi sort */
+const FILTERABLE: FilterSpecs = {
+{{#each entity.fields}}
+  {{json (columnName this)}}: {{#if ref}}{ kind: 'ref' }{{else if (eq type "text")}}{ kind: 'string' }{{else if (eq type "enum")}}{ kind: 'enum', options: {{json options}} }{{else}}{ kind: {{json type}} }{{/if}},
+{{/each}}
+  createdAt: { kind: 'date' },
+  updatedAt: { kind: 'date' },
+};
+
+/** Field kiểu number dùng được cho stats sum/avg/min/max */
+const NUMERIC = [
+{{#each entity.fields}}
+{{#if (eq type "number")}}
+  {{json name}},
+{{/if}}
+{{/each}}
 ] as const;
 
 const SEARCHABLE = [
@@ -65,13 +84,25 @@ async function assertRefsExist(input: {{entity.pascal}}Input, user: AuthUser) {
 }
 {{/if}}
 
-export async function list{{entity.pascal}}({ page, pageSize, sort, q }: ListQuery, user: AuthUser) {
+/** Điều kiện chung của danh sách và thống kê: bộ lọc cột, phạm vi chủ sở hữu */
+function scopedWhere(filter: unknown, user: AuthUser): Prisma.{{entity.pascal}}WhereInput {
+  return {
+    AND: [
+      buildFilter(filter, FILTERABLE) as Prisma.{{entity.pascal}}WhereInput,
+{{#if entity.ownerOnly}}
+      ownerScope(user),
+{{/if}}
+    ],
+  };
+}
+
+export async function list{{entity.pascal}}({ page, pageSize, sort, q, filter }: ListQuery, user: AuthUser) {
   const search = (
     q && SEARCHABLE.length > 0
       ? { OR: SEARCHABLE.map((field) => ({ [field]: { contains: q{{#if (eq db.id "postgres")}}, mode: 'insensitive'{{/if}} } })) }
       : {}
   ) as Prisma.{{entity.pascal}}WhereInput;
-  const where: Prisma.{{entity.pascal}}WhereInput = { ...search{{#if entity.ownerOnly}}, ...ownerScope(user){{/if}} };
+  const where: Prisma.{{entity.pascal}}WhereInput = { AND: [search, scopedWhere(filter, user)] };
   const [total, rows] = await Promise.all([
     prisma.{{entity.camel}}.count({ where }),
     prisma.{{entity.camel}}.findMany({
@@ -85,6 +116,21 @@ export async function list{{entity.pascal}}({ page, pageSize, sort, q }: ListQue
     }),
   ]);
   return { data: {{#if (refFields entity)}}rows.map(present){{else}}rows{{/if}}, meta: { page, pageSize, total } };
+}
+
+/** `count` đếm bản ghi; sum/avg/min/max cần `field` kiểu number. Không có bản ghi: sum là 0, còn lại null */
+export async function stats{{entity.pascal}}(query: { metric?: unknown; field?: unknown; filter?: unknown }, user: AuthUser) {
+  const { metric, field } = parseStatsQuery(query, NUMERIC);
+  const where = scopedWhere(query.filter, user);
+  if (metric === 'count' || !field) {
+    return { value: await prisma.{{entity.camel}}.count({ where }) };
+  }
+  const result = (await prisma.{{entity.camel}}.aggregate({
+    where,
+    [`_${metric}`]: { [field]: true },
+  } as Prisma.{{entity.pascal}}AggregateArgs)) as unknown as Record<string, Record<string, number | null>>;
+  const value = result[`_${metric}`][field];
+  return { value: value ?? (metric === 'sum' ? 0 : null) };
 }
 
 export async function get{{entity.pascal}}(id: string, user: AuthUser) {
