@@ -26,13 +26,18 @@ export class ProjectsController {
 
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() query: ListProjectsQuery) {
-    return this.projects.list(user, query.page, query.pageSize);
+    return this.projects.list(
+      user,
+      query.page,
+      query.pageSize,
+      query.workspaceId,
+    );
   }
 
   @Roles('admin', 'staff')
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateProjectDto) {
-    return this.projects.create(user, dto.name);
+    return this.projects.create(user, dto.name, dto.workspaceId);
   }
 
   @Get(':id')

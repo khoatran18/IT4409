@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -25,6 +26,13 @@ export class GenerateController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.generate.validate(user, id);
+  }
+
+  /** Danh sách `{ path, content }` các file sẽ có trong zip, dùng cho tab "Xem code" */
+  @RateLimit('generate')
+  @Get(':id/code')
+  code(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.generate.preview(user, id);
   }
 
   @RateLimit('generate')

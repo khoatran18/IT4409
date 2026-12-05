@@ -1,7 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../common/filters/all-exceptions.filter';
 import type { AuthUser } from '../../common/types';
-import { generateZip, type GeneratedZip } from '../../generator/pipeline';
+import {
+  generate as generateFiles,
+  generateZip,
+  type GeneratedZip,
+} from '../../generator/pipeline';
 import { generateSecrets } from '../../generator/secrets';
 import { SchemaValidationError } from '../../generator/types';
 import { validateProject } from '../../schema-validator';
@@ -16,6 +20,19 @@ export class GenerateService {
     const project = await this.projects.get(user, projectId);
     const { valid, errors, warnings } = validateProject(project.schema);
     return { valid, errors, warnings };
+  }
+
+  /**
+   * Xem trước các file sẽ sinh (tab "Xem code"), chỉ cần quyền xem.
+   * Dùng giá trị điền sẵn thay cho secret và tài khoản admin nên không lộ gì thật.
+   */
+  async preview(user: AuthUser, projectId: string) {
+    const project = await this.projects.get(user, projectId);
+    try {
+      return await generateFiles(project.schema);
+    } catch (err) {
+      throw this.asApiError(err);
+    }
   }
 
   /** Secret sinh mới mỗi lần; tài khoản admin chỉ đi vào zip, không ghi DB hay log */
@@ -33,14 +50,18 @@ export class GenerateService {
         },
       });
     } catch (err) {
-      if (err instanceof SchemaValidationError) {
-        throw new ApiException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'Schema không hợp lệ',
-          err.issues,
-        );
-      }
-      throw err;
+      throw this.asApiError(err);
     }
+  }
+
+  private asApiError(err: unknown) {
+    if (err instanceof SchemaValidationError) {
+      return new ApiException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'Schema không hợp lệ',
+        err.issues,
+      );
+    }
+    return err;
   }
 }
