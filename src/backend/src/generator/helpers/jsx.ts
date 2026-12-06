@@ -12,6 +12,7 @@ export const FRONTEND_COMPONENTS = [
   'Heading',
   'Input',
   'Select',
+  'Stat',
   'Table',
   'Text',
 ] as const;

@@ -11,6 +11,7 @@ import {
   zodExpr,
 } from './field';
 import { pageComponents, pageJsx } from './jsx';
+import { workflowCode } from './workflow';
 
 export const helpers = {
   pascalCase,
@@ -30,6 +31,7 @@ export const helpers = {
   usesOwnerScope,
   pageJsx,
   pageComponents,
+  workflowCode,
 };
 
 export { prismaField };
