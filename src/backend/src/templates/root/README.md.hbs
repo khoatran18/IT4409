@@ -13,6 +13,33 @@ Script tự tạo `.env` từ `.env.example` nếu chưa có (giữ nguyên `.en
 
 Lần đầu build mất vài phút vì phải tải image và cài thư viện.
 
+## Đăng nhập và tài khoản
+
+- Đăng nhập bằng tài khoản admin trong `.env`. Sau đó vào **Người dùng** (chỉ admin) để tạo tài khoản, gán role và khóa/mở khóa.
+{{#if auth.allowSelfRegister}}
+- Ứng dụng cho phép tự đăng ký tại `/register`; tài khoản mới có role `user`.
+{{else}}
+- Ứng dụng không cho tự đăng ký; chỉ admin tạo tài khoản.
+{{/if}}
+- Mọi người dùng đổi mật khẩu tại **Đổi mật khẩu**.
+- Role: {{#each roles}}`{{this}}`{{#unless @last}}, {{/unless}}{{/each}} (từ cao xuống thấp). Quyền từng role trên mỗi entity được cấu hình lúc thiết kế; bản ghi của entity bật owner-only chỉ chủ sở hữu và admin thấy.
+
+## API
+
+Mọi đường dẫn bắt đầu bằng `/api`, gửi `Authorization: Bearer <accessToken>`.
+
+| Đường dẫn | Việc |
+|---|---|
+| `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me`, `POST /auth/change-password` | Phiên đăng nhập |
+| `GET/POST /users`, `PUT /users/:id/role`, `PUT /users/:id/status` | Quản lý người dùng (admin) |
+{{#each entities}}
+| `/{{this.pluralKebab}}` | CRUD {{this.pascal}}: `GET` (phân trang `page`, `pageSize`; `sort=<field>:asc`; `q=`; `filter[<field>]=`), `GET /:id`, `POST`, `PUT /:id`, `DELETE /:id` |
+| `GET /{{this.pluralKebab}}/stats?metric=count` | Thống kê (`count`, `sum`, `avg`, `min`, `max` kèm `field=` kiểu number), nhận cùng `filter[...]` |
+{{/each}}
+| `GET /health` | Kiểm tra DB |
+
+Lỗi trả dạng `{ "error": { "code", "message", "details" } }`; `422` sai dữ liệu, `409` trùng giá trị unique hoặc bản ghi còn được tham chiếu.
+
 ## Dừng
 
 - `stop.sh` / `stop.bat`: dừng, giữ dữ liệu.

@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { deleteErrorMessage, errorMessage } from '../api/errors'
 import type { ListMeta } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { formatValue } from '../lib/fields'
+import { formatValue, type FieldMeta } from '../lib/fields'
+import { buildFilter, filterableFields, filterKey, type FilterInputs } from '../lib/filters'
 import { findEntity, type Row } from '../lib/entities'
 import { useFire } from '../runtime/PageState'
+import RefSelect from './RefSelect'
 import { list, num, str, type Props } from '../runtime/props'
 
 const wrapStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -15,6 +17,47 @@ const headStyle: CSSProperties = { ...cellStyle, cursor: 'pointer', userSelect: 
 const actionsStyle: CSSProperties = { ...cellStyle, display: 'flex', gap: 8 }
 const pagerStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'center' }
 const errorStyle: CSSProperties = { color: '#b91c1c' }
+const filterBarStyle: CSSProperties = { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }
+const filterLabelStyle: CSSProperties = { display: 'grid', gap: 2, fontSize: 13 }
+const rangeStyle: CSSProperties = { display: 'flex', gap: 4 }
+
+interface FilterControlProps {
+  field: FieldMeta
+  value: FilterInputs[string]
+  onChange: (value: FilterInputs[string]) => void
+}
+
+/** Ô lọc theo kiểu field: chuỗi gõ chữ, enum/boolean chọn, ref chọn bản ghi, number/date nhập khoảng từ-đến. */
+function FilterControl({ field, value, onChange }: FilterControlProps) {
+  const text = typeof value === 'string' ? value : ''
+  if (field.type === 'enum' || field.type === 'boolean') {
+    const options = field.type === 'boolean' ? ['true', 'false'] : field.options
+    return (
+      <select aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Tất cả</option>
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {field.type === 'boolean' ? (option === 'true' ? 'Có' : 'Không') : option}
+          </option>
+        ))}
+      </select>
+    )
+  }
+  if (field.type === 'ref' && field.ref) {
+    return <RefSelect entity={field.ref.name} name={`filter-${field.name}`} value={text} onChange={onChange} />
+  }
+  if (field.type === 'number' || field.type === 'date') {
+    const range = typeof value === 'object' && value !== null ? value : {}
+    const type = field.type === 'date' ? 'date' : 'number'
+    return (
+      <span style={rangeStyle}>
+        <input type={type} step="any" aria-label={`${field.name} từ`} value={range.from ?? ''} onChange={(e) => onChange({ ...range, from: e.target.value })} />
+        <input type={type} step="any" aria-label={`${field.name} đến`} value={range.to ?? ''} onChange={(e) => onChange({ ...range, to: e.target.value })} />
+      </span>
+    )
+  }
+  return <input type="search" aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)} />
+}
 
 /** Bảng dữ liệu của một entity: cột chọn từ `columns`, phân trang, tìm kiếm, sắp xếp và nút Sửa/Xóa theo `actions`. */
 export default function Table({ props, events }: { props: Props; events?: Record<string, string> }) {
@@ -33,13 +76,19 @@ export default function Table({ props, events }: { props: Props; events?: Record
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const [filterInputs, setFilterInputs] = useState<FilterInputs>({})
+
+  const filterFieldNames = list(props.filterFields)
+  const filterFields = info ? filterableFields(info.fields).filter((f) => filterFieldNames.includes(f.name)) : []
+  const filterParams = info ? buildFilter(filterFields, filterInputs) : {}
+  const filterJson = JSON.stringify(filterParams)
 
   useEffect(() => {
     if (!info) return
     let cancelled = false
     setLoading(true)
     info.api
-      .list({ page, pageSize, q: q || undefined, sort: sort || undefined })
+      .list({ page, pageSize, q: q || undefined, sort: sort || undefined, filter: filterParams })
       .then((result) => {
         if (cancelled) return
         setRows(result.data)
@@ -55,7 +104,8 @@ export default function Table({ props, events }: { props: Props; events?: Record
     return () => {
       cancelled = true
     }
-  }, [info, page, pageSize, q, sort, reloadKey])
+    // filterJson (chuỗi) thay cho object filterParams, vì object mới được tạo ở mỗi lần render
+  }, [info, page, pageSize, q, sort, reloadKey, filterJson])
 
   if (!info) return <p style={errorStyle}>Table: entity "{str(props.entity)}" không tồn tại</p>
   const columns = info.fields.filter((field) => list(props.columns).includes(field.name))
@@ -102,6 +152,28 @@ export default function Table({ props, events }: { props: Props; events?: Record
         <input type="search" placeholder="Tìm kiếm" value={search} onChange={(e) => setSearch(e.target.value)} />{' '}
         <button type="submit">Tìm</button>
       </form>
+      {filterFields.length > 0 && (
+        <div style={filterBarStyle}>
+          {filterFields.map((field) => (
+            <label key={filterKey(field)} style={filterLabelStyle}>
+              <span>{field.name}</span>
+              <FilterControl
+                field={field}
+                value={filterInputs[field.name]}
+                onChange={(value) => {
+                  setPage(1)
+                  setFilterInputs((current) => ({ ...current, [field.name]: value }))
+                }}
+              />
+            </label>
+          ))}
+          {Object.keys(filterParams).length > 0 && (
+            <button type="button" onClick={() => { setPage(1); setFilterInputs({}) }}>
+              Xóa bộ lọc
+            </button>
+          )}
+        </div>
+      )}
       {error && <p role="alert" style={errorStyle}>{error}</p>}
       <table style={tableStyle}>
         <thead>
