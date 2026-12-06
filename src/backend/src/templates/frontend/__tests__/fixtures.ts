@@ -46,12 +46,14 @@ export const kitchenSinkSample: ProjectSchema = {
             children: [
               node('c10', 'Card', { title: 'Đơn hàng' }, {
                 children: [
-                  node('c11', 'Table', { entity: 'Order', columns: ['code', 'customer', 'total', 'status'], pageSize: 5, actions: ['edit', 'delete'] }, { events: { onRowClick: 'wf1' } }),
+                  node('c11', 'Table', { entity: 'Order', columns: ['code', 'customer', 'total', 'status'], pageSize: 5, actions: ['edit', 'delete'], filterFields: ['code', 'customer', 'total', 'status', 'createdAt'] }, { events: { onRowClick: 'wf1' } }),
                 ],
               }),
               node('c12', 'Card', { title: 'Thêm đơn' }, {
                 children: [node('c13', 'Form', { entity: 'Order', mode: 'create', submitText: 'Tạo' }, { events: { onSubmit: 'wf1' } })],
               }),
+              node('c15', 'Stat', { entity: 'Order', metric: 'count', label: 'Số đơn' }),
+              node('c16', 'Stat', { entity: 'Order', metric: 'sum', field: 'total', label: 'Doanh thu', filterField: 'status', filterValue: 'paid' }),
               node('c14', 'Table', { entity: 'Customer', columns: ['name', 'email'] }),
             ],
           },

@@ -52,6 +52,27 @@ Script tự tạo \`.env\` từ \`.env.example\` nếu chưa có (giữ nguyên 
 
 Lần đầu build mất vài phút vì phải tải image và cài thư viện.
 
+## Đăng nhập và tài khoản
+
+- Đăng nhập bằng tài khoản admin trong \`.env\`. Sau đó vào **Người dùng** (chỉ admin) để tạo tài khoản, gán role và khóa/mở khóa.
+- Ứng dụng không cho tự đăng ký; chỉ admin tạo tài khoản.
+- Mọi người dùng đổi mật khẩu tại **Đổi mật khẩu**.
+- Role: \`admin\`, \`user\` (từ cao xuống thấp). Quyền từng role trên mỗi entity được cấu hình lúc thiết kế; bản ghi của entity bật owner-only chỉ chủ sở hữu và admin thấy.
+
+## API
+
+Mọi đường dẫn bắt đầu bằng \`/api\`, gửi \`Authorization: Bearer <accessToken>\`.
+
+| Đường dẫn                                                                                         | Việc                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| \`POST /auth/login\`, \`/auth/refresh\`, \`/auth/logout\`, \`GET /auth/me\`, \`POST /auth/change-password\` | Phiên đăng nhập                                                                                                                                  |
+| \`GET/POST /users\`, \`PUT /users/:id/role\`, \`PUT /users/:id/status\`                                 | Quản lý người dùng (admin)                                                                                                                       |
+| \`/students\`                                                                                       | CRUD Student: \`GET\` (phân trang \`page\`, \`pageSize\`; \`sort=<field>:asc\`; \`q=\`; \`filter[<field>]=\`), \`GET /:id\`, \`POST\`, \`PUT /:id\`, \`DELETE /:id\` |
+| \`GET /students/stats?metric=count\`                                                                | Thống kê (\`count\`, \`sum\`, \`avg\`, \`min\`, \`max\` kèm \`field=\` kiểu number), nhận cùng \`filter[...]\`                                                 |
+| \`GET /health\`                                                                                     | Kiểm tra DB                                                                                                                                      |
+
+Lỗi trả dạng \`{ "error": { "code", "message", "details" } }\`; \`422\` sai dữ liệu, \`409\` trùng giá trị unique hoặc bản ghi còn được tham chiếu.
+
 ## Dừng
 
 - \`stop.sh\` / \`stop.bat\`: dừng, giữ dữ liệu.
@@ -1752,6 +1773,8 @@ import { AuthProvider } from './auth/AuthContext';
 import LoginPage from './auth/LoginPage';
 import ProtectedRoute from './auth/ProtectedRoute';
 import AppLayout from './layout/AppLayout';
+import ChangePasswordPage from './auth/ChangePasswordPage';
+import UsersPage from './auth/UsersPage';
 import PagePlaceholder from './pages/PagePlaceholder';
 import { isReserved } from './routes';
 import StudentsPage from './pages/StudentsPage';
@@ -1831,6 +1854,15 @@ export default function App() {
               }
             />
           ))}
+          <Route path="/account/password" element={<ChangePasswordPage />} />
+          <Route
+            path="/users"
+            element={
+              <ProtectedRoute requireRole={['admin']}>
+                <UsersPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="*" element={<PagePlaceholder title="404" />} />
         </Route>
       </Routes>
@@ -1947,7 +1979,7 @@ export function deleteErrorMessage(error: unknown): string {
   {
     "content": "import type { Student, StudentInput } from '../types/student';
 import { api } from './client';
-import type { ListParams, ListResult } from './types';
+import type { ListParams, ListResult, StatsParams } from './types';
 
 const BASE = '/students';
 
@@ -1955,6 +1987,15 @@ export const studentApi = {
   async list(params: ListParams = {}): Promise<ListResult<Student>> {
     const res = await api.get<ListResult<Student>>(BASE, { params });
     return res.data;
+  },
+
+  /** Thống kê trên cả bảng; null khi không có bản ghi (trừ count và sum) */
+  async stats(params: StatsParams): Promise<number | null> {
+    const res = await api.get<{ data: { value: number | null } }>(
+      \`\${BASE}/stats\`,
+      { params },
+    );
+    return res.data.data.value;
   },
 
   async get(id: string): Promise<Student> {
@@ -1986,6 +2027,14 @@ export const studentApi = {
   /** Ví dụ \`name:asc\` */
   sort?: string;
   q?: string;
+  /** Gửi thành \`filter[<field>]=...\` hoặc \`filter[<field>][gte]=...\` */
+  filter?: Record<string, unknown>;
+}
+
+export interface StatsParams {
+  metric: 'count' | 'sum' | 'avg' | 'min' | 'max';
+  field?: string;
+  filter?: Record<string, unknown>;
 }
 
 export interface ListMeta {
@@ -2045,6 +2094,10 @@ interface AuthState {
   /** Quyền của role hiện tại trên entity; admin luôn được phép */
   can: (entity: string, action: EntityAction) => boolean;
   login: (email: string, password: string) => Promise<void>;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<void>;
   logout: () => void;
 }
 
@@ -2064,6 +2117,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(res.data.data.accessToken);
     setUser(res.data.data.user as AuthUser);
   }, []);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      await api.post('/auth/change-password', { currentPassword, newPassword });
+    },
+    [],
+  );
 
   useEffect(() => {
     onUnauthorized(logout);
@@ -2087,8 +2147,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ user, loading, can, login, logout }),
-    [user, loading, can, login, logout],
+    () => ({ user, loading, can, login, changePassword, logout }),
+    [user, loading, can, login, changePassword, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -2103,7 +2163,78 @@ export function useAuth(): AuthState {
   },
   {
     "content": "import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { parseApiError } from '../api/errors';
+import { useAuth } from './AuthContext';
+
+const style = { padding: 24, maxWidth: 360 };
+const formStyle = { display: 'grid', gap: 12 };
+const MIN_PASSWORD = 8;
+
+export default function ChangePasswordPage() {
+  const { changePassword } = useAuth();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    setDone(false);
+    if (next.length < MIN_PASSWORD)
+      return setError(\`Mật khẩu mới cần ít nhất \${MIN_PASSWORD} ký tự\`);
+    if (next !== confirm) return setError('Mật khẩu nhập lại không khớp');
+    try {
+      await changePassword(current, next);
+      setCurrent('');
+      setNext('');
+      setConfirm('');
+      setDone(true);
+    } catch (err) {
+      const info = parseApiError(err);
+      setError(info.fields.currentPassword ?? info.message);
+    }
+  }
+
+  return (
+    <main style={style}>
+      <h1>Đổi mật khẩu</h1>
+      <form style={formStyle} onSubmit={handleSubmit}>
+        <input
+          type="password"
+          placeholder="Mật khẩu hiện tại"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          required
+        />
+        <input
+          type="password"
+          placeholder="Mật khẩu mới"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          required
+        />
+        <input
+          type="password"
+          placeholder="Nhập lại mật khẩu mới"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          required
+        />
+        {error && <span role="alert">{error}</span>}
+        {done && <span role="status">Đã đổi mật khẩu</span>}
+        <button type="submit">Đổi mật khẩu</button>
+      </form>
+    </main>
+  );
+}
+",
+    "path": "frontend/src/auth/ChangePasswordPage.tsx",
+  },
+  {
+    "content": "import { useState, type FormEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { parseApiError } from '../api/errors';
 import { useAuth } from './AuthContext';
 
@@ -2213,6 +2344,220 @@ export default function ProtectedRoute({
 }
 ",
     "path": "frontend/src/auth/ProtectedRoute.tsx",
+  },
+  {
+    "content": "import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { api } from '../api/client';
+import { errorMessage } from '../api/errors';
+import type { ListMeta } from '../api/types';
+import { useAuth } from './AuthContext';
+
+interface UserRow {
+  id: string;
+  email: string;
+  role: string;
+  active: boolean;
+}
+
+/** Role gán được: mọi role trừ admin (admin duy nhất là tài khoản seed), theo thứ bậc từ cao xuống thấp */
+const ASSIGNABLE_ROLES: string[] = ['admin', 'user'].filter(
+  (role: string) => role !== 'admin',
+);
+const PAGE_SIZE = 10;
+
+const pageStyle: CSSProperties = { padding: 24 };
+const formStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  flexWrap: 'wrap',
+  marginBottom: 16,
+};
+const tableStyle: CSSProperties = { width: '100%', borderCollapse: 'collapse' };
+const pagerStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  marginTop: 16,
+  alignItems: 'center',
+};
+const cellStyle: CSSProperties = {
+  padding: '6px 8px',
+  borderBottom: '1px solid #ddd',
+  textAlign: 'left',
+};
+
+/** Quản lý tài khoản (chỉ admin): tạo, gán role, khóa/mở khóa. Quy tắc thứ bậc do server kiểm tra. */
+export default function UsersPage() {
+  const { user: me } = useAuth();
+  const [rows, setRows] = useState<UserRow[]>([]);
+  const [meta, setMeta] = useState<ListMeta>({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    total: 0,
+  });
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState(
+    ASSIGNABLE_ROLES[ASSIGNABLE_ROLES.length - 1] ?? 'user',
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ data: UserRow[]; meta: ListMeta }>('/users', {
+        params: { page, pageSize: PAGE_SIZE },
+      })
+      .then((res) => {
+        if (cancelled) return;
+        setRows(res.data.data);
+        setMeta(res.data.meta);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, reloadKey]);
+
+  async function run(action: () => Promise<unknown>) {
+    setError('');
+    try {
+      await action();
+      setReloadKey((n) => n + 1);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    void run(async () => {
+      await api.post('/users', { email, password, role });
+      setEmail('');
+      setPassword('');
+    });
+  }
+
+  const pages = Math.max(1, Math.ceil(meta.total / meta.pageSize));
+
+  return (
+    <main style={pageStyle}>
+      <h1>Người dùng</h1>
+      <form style={formStyle} onSubmit={handleCreate}>
+        <input
+          type="email"
+          placeholder="Email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+        <input
+          type="password"
+          placeholder="Mật khẩu (ít nhất 8 ký tự)"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+        <select
+          value={role}
+          onChange={(e) => setRole(e.target.value)}
+          aria-label="Role của tài khoản mới"
+        >
+          {ASSIGNABLE_ROLES.map((r) => (
+            <option key={r}>{r}</option>
+          ))}
+        </select>
+        <button type="submit">Tạo tài khoản</button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <table style={tableStyle}>
+        <thead>
+          <tr>
+            <th style={cellStyle}>Email</th>
+            <th style={cellStyle}>Role</th>
+            <th style={cellStyle}>Trạng thái</th>
+            <th style={cellStyle} />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const self = row.id === me?.id;
+            const manageable = !self && row.role !== 'admin';
+            return (
+              <tr key={row.id}>
+                <td style={cellStyle}>{row.email}</td>
+                <td style={cellStyle}>
+                  {manageable ? (
+                    <select
+                      value={row.role}
+                      aria-label={\`Role của \${row.email}\`}
+                      onChange={(e) =>
+                        void run(() =>
+                          api.put(\`/users/\${row.id}/role\`, {
+                            role: e.target.value,
+                          }),
+                        )
+                      }
+                    >
+                      {ASSIGNABLE_ROLES.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    row.role
+                  )}
+                </td>
+                <td style={cellStyle}>
+                  {row.active ? 'Hoạt động' : 'Đã khóa'}
+                </td>
+                <td style={cellStyle}>
+                  {manageable && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void run(() =>
+                          api.put(\`/users/\${row.id}/status\`, {
+                            active: !row.active,
+                          }),
+                        )
+                      }
+                    >
+                      {row.active ? 'Khóa' : 'Mở khóa'} {row.email}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div style={pagerStyle}>
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => setPage(page - 1)}
+        >
+          Trước
+        </button>
+        <span>
+          Trang {meta.page}/{pages}
+        </span>
+        <button
+          type="button"
+          disabled={page >= pages}
+          onClick={() => setPage(page + 1)}
+        >
+          Sau
+        </button>
+      </div>
+    </main>
+  );
+}
+",
+    "path": "frontend/src/auth/UsersPage.tsx",
   },
   {
     "content": "import type { CSSProperties } from 'react';
@@ -2847,14 +3192,100 @@ export default function Select({
     "path": "frontend/src/components/Select.tsx",
   },
   {
+    "content": "import { useEffect, useState, type CSSProperties } from 'react';
+import { errorMessage } from '../api/errors';
+import { findEntity } from '../lib/entities';
+import { singleFilter } from '../lib/filters';
+import { oneOf, str, type Props } from '../runtime/props';
+
+const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const;
+
+const cardStyle: CSSProperties = {
+  border: '1px solid #ddd',
+  borderRadius: 8,
+  padding: 16,
+  minWidth: 160,
+};
+const labelStyle: CSSProperties = { fontSize: 13, color: '#666' };
+const valueStyle: CSSProperties = { fontSize: 28, fontWeight: 600 };
+const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 };
+
+/** Thẻ thống kê: gọi \`/<entity>/stats\` với metric, field và (tùy chọn) một điều kiện lọc. */
+export default function Stat({ props }: { props: Props }) {
+  const info = findEntity(str(props.entity));
+  const metric = oneOf(props.metric, METRICS, 'count');
+  const field = str(props.field);
+  const filterField = str(props.filterField);
+  const filterValue = str(props.filterValue);
+  const [value, setValue] = useState<number | null | undefined>(undefined);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!info) return;
+    let cancelled = false;
+    info.api
+      .stats({
+        metric,
+        field: metric === 'count' ? undefined : field,
+        filter: singleFilter(info.fields, filterField, filterValue),
+      })
+      .then((result) => {
+        if (!cancelled) setValue(result);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [info, metric, field, filterField, filterValue]);
+
+  if (!info)
+    return (
+      <p style={errorStyle}>Stat: entity "{str(props.entity)}" không tồn tại</p>
+    );
+  const shown =
+    value === undefined
+      ? '...'
+      : value === null
+        ? '-'
+        : new Intl.NumberFormat('vi-VN').format(value);
+  return (
+    <div style={cardStyle}>
+      <div style={labelStyle}>
+        {str(
+          props.label,
+          metric === 'count' ? \`Số \${info.name}\` : \`\${metric} \${field}\`,
+        )}
+      </div>
+      <div style={valueStyle}>{error ? '!' : shown}</div>
+      {error && (
+        <div role="alert" style={errorStyle}>
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+",
+    "path": "frontend/src/components/Stat.tsx",
+  },
+  {
     "content": "import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { deleteErrorMessage, errorMessage } from '../api/errors';
 import type { ListMeta } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { formatValue } from '../lib/fields';
+import { formatValue, type FieldMeta } from '../lib/fields';
+import {
+  buildFilter,
+  filterableFields,
+  filterKey,
+  type FilterInputs,
+} from '../lib/filters';
 import { findEntity, type Row } from '../lib/entities';
 import { useFire } from '../runtime/PageState';
+import RefSelect from './RefSelect';
 import { list, num, str, type Props } from '../runtime/props';
 
 const wrapStyle: CSSProperties = { display: 'grid', gap: 8 };
@@ -2880,6 +3311,91 @@ const pagerStyle: CSSProperties = {
   alignItems: 'center',
 };
 const errorStyle: CSSProperties = { color: '#b91c1c' };
+const filterBarStyle: CSSProperties = {
+  display: 'flex',
+  gap: 12,
+  flexWrap: 'wrap',
+  alignItems: 'flex-end',
+};
+const filterLabelStyle: CSSProperties = {
+  display: 'grid',
+  gap: 2,
+  fontSize: 13,
+};
+const rangeStyle: CSSProperties = { display: 'flex', gap: 4 };
+
+interface FilterControlProps {
+  field: FieldMeta;
+  value: FilterInputs[string];
+  onChange: (value: FilterInputs[string]) => void;
+}
+
+/** Ô lọc theo kiểu field: chuỗi gõ chữ, enum/boolean chọn, ref chọn bản ghi, number/date nhập khoảng từ-đến. */
+function FilterControl({ field, value, onChange }: FilterControlProps) {
+  const text = typeof value === 'string' ? value : '';
+  if (field.type === 'enum' || field.type === 'boolean') {
+    const options =
+      field.type === 'boolean' ? ['true', 'false'] : field.options;
+    return (
+      <select
+        aria-label={\`Lọc \${field.name}\`}
+        value={text}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">Tất cả</option>
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {field.type === 'boolean'
+              ? option === 'true'
+                ? 'Có'
+                : 'Không'
+              : option}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (field.type === 'ref' && field.ref) {
+    return (
+      <RefSelect
+        entity={field.ref.name}
+        name={\`filter-\${field.name}\`}
+        value={text}
+        onChange={onChange}
+      />
+    );
+  }
+  if (field.type === 'number' || field.type === 'date') {
+    const range = typeof value === 'object' && value !== null ? value : {};
+    const type = field.type === 'date' ? 'date' : 'number';
+    return (
+      <span style={rangeStyle}>
+        <input
+          type={type}
+          step="any"
+          aria-label={\`\${field.name} từ\`}
+          value={range.from ?? ''}
+          onChange={(e) => onChange({ ...range, from: e.target.value })}
+        />
+        <input
+          type={type}
+          step="any"
+          aria-label={\`\${field.name} đến\`}
+          value={range.to ?? ''}
+          onChange={(e) => onChange({ ...range, to: e.target.value })}
+        />
+      </span>
+    );
+  }
+  return (
+    <input
+      type="search"
+      aria-label={\`Lọc \${field.name}\`}
+      value={text}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
 
 /** Bảng dữ liệu của một entity: cột chọn từ \`columns\`, phân trang, tìm kiếm, sắp xếp và nút Sửa/Xóa theo \`actions\`. */
 export default function Table({
@@ -2904,13 +3420,29 @@ export default function Table({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [filterInputs, setFilterInputs] = useState<FilterInputs>({});
+
+  const filterFieldNames = list(props.filterFields);
+  const filterFields = info
+    ? filterableFields(info.fields).filter((f) =>
+        filterFieldNames.includes(f.name),
+      )
+    : [];
+  const filterParams = info ? buildFilter(filterFields, filterInputs) : {};
+  const filterJson = JSON.stringify(filterParams);
 
   useEffect(() => {
     if (!info) return;
     let cancelled = false;
     setLoading(true);
     info.api
-      .list({ page, pageSize, q: q || undefined, sort: sort || undefined })
+      .list({
+        page,
+        pageSize,
+        q: q || undefined,
+        sort: sort || undefined,
+        filter: filterParams,
+      })
       .then((result) => {
         if (cancelled) return;
         setRows(result.data);
@@ -2926,7 +3458,8 @@ export default function Table({
     return () => {
       cancelled = true;
     };
-  }, [info, page, pageSize, q, sort, reloadKey]);
+    // filterJson (chuỗi) thay cho object filterParams, vì object mới được tạo ở mỗi lần render
+  }, [info, page, pageSize, q, sort, reloadKey, filterJson]);
 
   if (!info)
     return (
@@ -2988,6 +3521,37 @@ export default function Table({
         />{' '}
         <button type="submit">Tìm</button>
       </form>
+      {filterFields.length > 0 && (
+        <div style={filterBarStyle}>
+          {filterFields.map((field) => (
+            <label key={filterKey(field)} style={filterLabelStyle}>
+              <span>{field.name}</span>
+              <FilterControl
+                field={field}
+                value={filterInputs[field.name]}
+                onChange={(value) => {
+                  setPage(1);
+                  setFilterInputs((current) => ({
+                    ...current,
+                    [field.name]: value,
+                  }));
+                }}
+              />
+            </label>
+          ))}
+          {Object.keys(filterParams).length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setPage(1);
+                setFilterInputs({});
+              }}
+            >
+              Xóa bộ lọc
+            </button>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" style={errorStyle}>
           {error}
@@ -3134,7 +3698,12 @@ const pageMenu = (
   ] as MenuItem[]
 ).filter((item) => !isReserved(item.route));
 
-const menu: MenuItem[] = [...entityMenu, ...pageMenu];
+const accountMenu: MenuItem[] = [
+  { title: 'Người dùng', route: '/users', requireRole: ['admin'] },
+  { title: 'Đổi mật khẩu', route: '/account/password', requireRole: [] },
+];
+
+const menu: MenuItem[] = [...entityMenu, ...pageMenu, ...accountMenu];
 
 const shellStyle: CSSProperties = {
   display: 'grid',
@@ -3193,7 +3762,7 @@ export default function AppLayout() {
     "path": "frontend/src/layout/AppLayout.tsx",
   },
   {
-    "content": "import type { ListParams, ListResult } from '../api/types';
+    "content": "import type { ListParams, ListResult, StatsParams } from '../api/types';
 import { studentApi } from '../api/student.api';
 import { studentFields } from '../types/student';
 import type { FieldMeta } from './fields';
@@ -3204,6 +3773,7 @@ export type Row = Record<string, unknown> & { id: string };
 export interface EntityApi {
   list: (params?: ListParams) => Promise<ListResult<Row>>;
   get: (id: string) => Promise<Row>;
+  stats: (params: StatsParams) => Promise<number | null>;
   create: (input: Record<string, unknown>) => Promise<Row>;
   update: (id: string, input: Record<string, unknown>) => Promise<Row>;
   remove: (id: string) => Promise<void>;
@@ -3365,6 +3935,78 @@ export function formatDateTime(value: unknown): string {
 }
 ",
     "path": "frontend/src/lib/fields.ts",
+  },
+  {
+    "content": "import type { FieldMeta } from './fields';
+
+/** Giá trị đang nhập ở bộ lọc cột: chuỗi, hoặc khoảng \`{ from, to }\` cho number/date */
+export type FilterInput = string | { from?: string; to?: string };
+export type FilterInputs = Record<string, FilterInput | undefined>;
+
+/** Field có thể bật bộ lọc, gồm cả cột thời gian hệ thống */
+export function filterableFields(fields: FieldMeta[]): FieldMeta[] {
+  const system = (name: string): FieldMeta => ({
+    name,
+    type: 'date',
+    required: false,
+    unique: false,
+    options: [],
+  });
+  return [...fields, system('createdAt'), system('updatedAt')];
+}
+
+/** Tên field trong query: field ref lọc theo \`<tên>Id\` */
+export function filterKey(field: FieldMeta): string {
+  return field.ref?.idName ?? field.name;
+}
+
+function isRange(
+  value: FilterInput | undefined,
+): value is { from?: string; to?: string } {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Chuyển các ô đã nhập thành \`filter\` của API; ô trống bị bỏ qua, ô số sai định dạng cũng bỏ qua để không gây 422. */
+export function buildFilter(
+  fields: FieldMeta[],
+  inputs: FilterInputs,
+): Record<string, unknown> {
+  const filter: Record<string, unknown> = {};
+  for (const field of fields) {
+    const input = inputs[field.name];
+    if (input === undefined) continue;
+    const key = filterKey(field);
+    if (field.type === 'number' || field.type === 'date') {
+      const range = isRange(input) ? input : { from: input, to: undefined };
+      const valid = (v?: string) =>
+        v !== undefined &&
+        v.trim() !== '' &&
+        (field.type === 'date' || !Number.isNaN(Number(v)));
+      const bounds: Record<string, string> = {};
+      if (valid(range.from)) bounds.gte = String(range.from).trim();
+      if (valid(range.to)) bounds.lte = String(range.to).trim();
+      if (Object.keys(bounds).length > 0) filter[key] = bounds;
+    } else if (typeof input === 'string' && input.trim() !== '') {
+      filter[key] = input.trim();
+    }
+  }
+  return filter;
+}
+
+/** Điều kiện của thẻ thống kê: một cặp field = giá trị; trả undefined nếu chưa cấu hình hoặc giá trị không dùng được */
+export function singleFilter(
+  fields: FieldMeta[],
+  name: string,
+  value: string,
+): Record<string, unknown> | undefined {
+  if (name === '' || value === '') return undefined;
+  const field = filterableFields(fields).find((f) => f.name === name);
+  if (!field) return undefined;
+  if (field.type === 'number' && Number.isNaN(Number(value))) return undefined;
+  return { [filterKey(field)]: value };
+}
+",
+    "path": "frontend/src/lib/filters.ts",
   },
   {
     "content": "import { StrictMode } from 'react';
@@ -3873,8 +4515,10 @@ export default function StudentList() {
     "path": "frontend/src/pages/student/ListPage.tsx",
   },
   {
-    "content": "/** Route do trang entity (danh sách, thêm, chi tiết, sửa) chiếm; page tùy biến trùng route này bị bỏ qua. */
+    "content": "/** Route do trang entity (danh sách, thêm, chi tiết, sửa) và trang tài khoản chiếm; page tùy biến trùng route này bị bỏ qua. */
 export const reservedRoutes: string[] = [
+  '/users',
+  '/account/password',
   '/students',
   '/students/new',
   '/students/:id',
@@ -3892,12 +4536,14 @@ export function isReserved(route: string): boolean {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { runWorkflow } from '../workflows';
+import { runWorkflow, type MessageKind } from '../workflows';
 
 interface PageState {
   /** Giá trị các ô Input/Select/Checkbox có \`bindField\` của trang */
@@ -3906,6 +4552,28 @@ interface PageState {
 }
 
 const PageContext = createContext<PageState | null>(null);
+const MessageContext = createContext<(kind: MessageKind, text: string) => void>(
+  () => undefined,
+);
+
+const toastColors: Record<MessageKind, string> = {
+  success: '#15803d',
+  error: '#b91c1c',
+  info: '#1d4ed8',
+};
+const toastStyle: CSSProperties = {
+  position: 'fixed',
+  top: 16,
+  right: 16,
+  padding: '8px 14px',
+  borderRadius: 6,
+  color: '#fff',
+  zIndex: 1000,
+};
+const toastStyleOf = (kind: MessageKind): CSSProperties => ({
+  ...toastStyle,
+  background: toastColors[kind],
+});
 
 export function PageStateProvider({ children }: { children?: ReactNode }) {
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -3915,7 +4583,34 @@ export function PageStateProvider({ children }: { children?: ReactNode }) {
     [],
   );
   const state = useMemo(() => ({ values, setValue }), [values, setValue]);
-  return <PageContext.Provider value={state}>{children}</PageContext.Provider>;
+  const [toast, setToast] = useState<{
+    kind: MessageKind;
+    text: string;
+  } | null>(null);
+  const message = useCallback(
+    (kind: MessageKind, text: string) => setToast({ kind, text }),
+    [],
+  );
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  return (
+    <PageContext.Provider value={state}>
+      <MessageContext.Provider value={message}>
+        {children}
+        {toast && (
+          <div
+            role={toast.kind === 'error' ? 'alert' : 'status'}
+            style={toastStyleOf(toast.kind)}
+          >
+            {toast.text}
+          </div>
+        )}
+      </MessageContext.Provider>
+    </PageContext.Provider>
+  );
 }
 
 export function usePageState(): PageState {
@@ -3934,6 +4629,7 @@ export interface FireOptions {
 export function useFire(events?: Record<string, string>) {
   const navigate = useNavigate();
   const { values } = usePageState();
+  const message = useContext(MessageContext);
   return useCallback(
     (event: string, options: FireOptions = {}): boolean => {
       const id = events?.[event];
@@ -3942,10 +4638,11 @@ export function useFire(events?: Record<string, string>) {
         values: options.values ?? values,
         params: options.params,
         navigate,
+        message,
       });
       return true;
     },
-    [events, values, navigate],
+    [events, values, navigate, message],
   );
 }
 ",
@@ -4022,8 +4719,111 @@ export const studentFields: FieldMeta[] = [
     "path": "frontend/src/types/student.ts",
   },
   {
-    "content": "/** Workflow có trong schema; code chạy workflow sẽ được sinh ở bản sau, hiện chỉ có phần giữ chỗ. */
-export const workflowIds: string[] = ['wf1'];
+    "content": "interface Condition {
+  source?: unknown;
+  field?: unknown;
+  operator?: unknown;
+  value?: unknown;
+}
+
+function isEmpty(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0)
+  );
+}
+
+/** Đánh giá node condition: \`source\` là ô nhập của trang (values) hoặc kết quả callApi gần nhất (result). */
+export function matches(
+  config: Condition,
+  values: Record<string, unknown>,
+  result: unknown,
+): boolean {
+  const scope = config.source === 'result' ? result : values;
+  const actual =
+    scope !== null && typeof scope === 'object'
+      ? (scope as Record<string, unknown>)[String(config.field ?? '')]
+      : undefined;
+  const expected = config.value;
+  switch (config.operator) {
+    case 'neq':
+      return String(actual ?? '') !== String(expected ?? '');
+    case 'gt':
+      return !isEmpty(actual) && Number(actual) > Number(expected);
+    case 'lt':
+      return !isEmpty(actual) && Number(actual) < Number(expected);
+    case 'contains':
+      return String(actual ?? '').includes(String(expected ?? ''));
+    case 'empty':
+      return isEmpty(actual);
+    default:
+      return String(actual ?? '') === String(expected ?? '');
+  }
+}
+",
+    "path": "frontend/src/workflows/conditions.ts",
+  },
+  {
+    "content": "import { parseApiError } from '../api/errors';
+import { findEntity } from '../lib/entities';
+import { matches } from './conditions';
+import type { WorkflowContext } from './types';
+
+export type { WorkflowContext, MessageKind } from './types';
+
+function entityApi(name: string) {
+  const info = findEntity(name);
+  if (!info) throw new Error(\`Entity "\${name}" không tồn tại\`);
+  return info.api;
+}
+
+function requireId(value: unknown): string {
+  if (value === undefined || value === null || value === '')
+    throw new Error('Thiếu id bản ghi cho workflow');
+  return String(value);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error && !('isAxiosError' in error)
+    ? error.message
+    : parseApiError(error).message;
+}
+
+async function workflow0(ctx: WorkflowContext): Promise<void> {
+  let result: unknown;
+  void result;
+  try {
+    // navigate "n1"
+    ctx.navigate('/students/new');
+  } catch (error) {
+    ctx.message('error', errorMessage(error));
+  }
+}
+
+const workflows: Record<string, (ctx: WorkflowContext) => Promise<void>> = {
+  wf1: workflow0,
+};
+
+export const workflowIds: string[] = Object.keys(workflows);
+
+export async function runWorkflow(
+  id: string,
+  context: WorkflowContext,
+): Promise<void> {
+  const run = workflows[id];
+  if (!run) {
+    context.message('error', \`Workflow "\${id}" không tồn tại\`);
+    return;
+  }
+  await run(context);
+}
+",
+    "path": "frontend/src/workflows/index.ts",
+  },
+  {
+    "content": "export type MessageKind = 'success' | 'error' | 'info';
 
 export interface WorkflowContext {
   /** Giá trị các ô nhập của trang hoặc dữ liệu form */
@@ -4031,16 +4831,10 @@ export interface WorkflowContext {
   /** Tham số của sự kiện, ví dụ \`id\` của dòng vừa bấm trong Table */
   params?: Record<string, unknown>;
   navigate: (to: string) => void;
-}
-
-export async function runWorkflow(
-  id: string,
-  context: WorkflowContext,
-): Promise<void> {
-  console.warn(\`Workflow "\${id}" chưa được sinh code\`, context.values);
+  message: (kind: MessageKind, text: string) => void;
 }
 ",
-    "path": "frontend/src/workflows/index.ts",
+    "path": "frontend/src/workflows/types.ts",
   },
   {
     "content": "{

@@ -21,8 +21,10 @@ describe('FE sinh ra từ generator thật', () => {
       'frontend/src/api/student.api.ts',
       'frontend/src/api/types.ts',
       'frontend/src/auth/AuthContext.tsx',
+      'frontend/src/auth/ChangePasswordPage.tsx',
       'frontend/src/auth/LoginPage.tsx',
       'frontend/src/auth/ProtectedRoute.tsx',
+      'frontend/src/auth/UsersPage.tsx',
       ...[
         'Button',
         'Card',
@@ -34,6 +36,7 @@ describe('FE sinh ra từ generator thật', () => {
         'Input',
         'RefSelect',
         'Select',
+        'Stat',
         'Table',
         'Text',
         'Unsupported',
@@ -41,6 +44,7 @@ describe('FE sinh ra từ generator thật', () => {
       'frontend/src/layout/AppLayout.tsx',
       'frontend/src/lib/entities.ts',
       'frontend/src/lib/fields.ts',
+      'frontend/src/lib/filters.ts',
       'frontend/src/main.tsx',
       'frontend/src/pages/PagePlaceholder.tsx',
       'frontend/src/pages/StudentsPage.tsx',
@@ -51,7 +55,9 @@ describe('FE sinh ra từ generator thật', () => {
       'frontend/src/runtime/PageState.tsx',
       'frontend/src/runtime/props.ts',
       'frontend/src/types/student.ts',
+      'frontend/src/workflows/conditions.ts',
       'frontend/src/workflows/index.ts',
+      'frontend/src/workflows/types.ts',
       'frontend/tsconfig.json',
       'frontend/vite.config.ts',
     ]);
@@ -154,11 +160,33 @@ describe('trang kéo thả sinh JSX thật', () => {
     expect(app).not.toContain('<PagePlaceholder title="Sinh viên"');
   });
 
-  it('workflows/index.ts là stub xuất runWorkflow và liệt kê id workflow của schema', async () => {
+  it('workflows/index.ts biên dịch workflow của schema thành hàm và xuất runWorkflow', async () => {
     const files = await frontendFiles(schoolAdminSample);
-    const stub = files.find((f) => f.path === 'frontend/src/workflows/index.ts')!.content;
-    expect(stub).toContain('export async function runWorkflow');
-    expect(stub).toContain("'wf1'");
+    const code = files.find((f) => f.path === 'frontend/src/workflows/index.ts')!.content;
+    expect(code).toContain('export async function runWorkflow');
+    expect(code).toContain('wf1: workflow0');
+    expect(code).toContain("ctx.navigate('/students/new')");
+  });
+
+  it('Register chỉ có khi bật đăng ký tự do; có thì App, Login và AuthContext nối với nó', async () => {
+    const without = (await frontendFiles(schoolAdminSample)).map((f) => f.path);
+    expect(without).not.toContain('frontend/src/auth/RegisterPage.tsx');
+    const open = await frontendFiles({ ...inventorySample });
+    const paths = open.map((f) => f.path);
+    expect(paths).toContain('frontend/src/auth/RegisterPage.tsx');
+    const read = (path: string) => open.find((f) => f.path === `frontend/${path}`)!.content;
+    expect(read('src/App.tsx')).toContain('path="/register"');
+    expect(read('src/auth/LoginPage.tsx')).toContain('to="/register"');
+    expect(read('src/auth/AuthContext.tsx')).toContain("api.post('/auth/register'");
+    expect(read('src/routes.ts')).toContain("'/register'");
+  });
+
+  it('UsersPage chỉ cho gán role thấp hơn admin và route /users yêu cầu admin', async () => {
+    const files = await frontendFiles(inventorySample);
+    const users = files.find((f) => f.path === 'frontend/src/auth/UsersPage.tsx')!.content;
+    expect(users).toContain("['admin', 'manager', 'user']");
+    const app = files.find((f) => f.path === 'frontend/src/App.tsx')!.content;
+    expect(app).toContain("requireRole={['admin']}");
   });
 
   describe('kitchen sink (shop + trang dùng đủ 11 component)', () => {
