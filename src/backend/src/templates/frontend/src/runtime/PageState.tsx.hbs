@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { runWorkflow } from '../workflows'
+import { runWorkflow, type MessageKind } from '../workflows'
 
 interface PageState {
   /** Giá trị các ô Input/Select/Checkbox có `bindField` của trang */
@@ -9,12 +9,35 @@ interface PageState {
 }
 
 const PageContext = createContext<PageState | null>(null)
+const MessageContext = createContext<(kind: MessageKind, text: string) => void>(() => undefined)
+
+const toastColors: Record<MessageKind, string> = { success: '#15803d', error: '#b91c1c', info: '#1d4ed8' }
+const toastStyle: CSSProperties = { position: 'fixed', top: 16, right: 16, padding: '8px 14px', borderRadius: 6, color: '#fff', zIndex: 1000 }
+const toastStyleOf = (kind: MessageKind): CSSProperties => ({ ...toastStyle, background: toastColors[kind] })
 
 export function PageStateProvider({ children }: { children?: ReactNode }) {
   const [values, setValues] = useState<Record<string, unknown>>({})
   const setValue = useCallback((name: string, value: unknown) => setValues((all) => ({ ...all, [name]: value })), [])
   const state = useMemo(() => ({ values, setValue }), [values, setValue])
-  return <PageContext.Provider value={state}>{children}</PageContext.Provider>
+  const [toast, setToast] = useState<{ kind: MessageKind; text: string } | null>(null)
+  const message = useCallback((kind: MessageKind, text: string) => setToast({ kind, text }), [])
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(null), 4000)
+    return () => clearTimeout(timer)
+  }, [toast])
+  return (
+    <PageContext.Provider value={state}>
+      <MessageContext.Provider value={message}>
+        {children}
+        {toast && (
+          <div role={toast.kind === 'error' ? 'alert' : 'status'} style={toastStyleOf(toast.kind)}>
+            {toast.text}
+          </div>
+        )}
+      </MessageContext.Provider>
+    </PageContext.Provider>
+  )
 }
 
 export function usePageState(): PageState {
@@ -33,13 +56,14 @@ export interface FireOptions {
 export function useFire(events?: Record<string, string>) {
   const navigate = useNavigate()
   const { values } = usePageState()
+  const message = useContext(MessageContext)
   return useCallback(
     (event: string, options: FireOptions = {}): boolean => {
       const id = events?.[event]
       if (!id) return false
-      void runWorkflow(id, { values: options.values ?? values, params: options.params, navigate })
+      void runWorkflow(id, { values: options.values ?? values, params: options.params, navigate, message })
       return true
     },
-    [events, values, navigate],
+    [events, values, navigate, message],
   )
 }
