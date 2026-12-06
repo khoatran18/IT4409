@@ -1,0 +1,100 @@
+import { HttpError } from '../middleware/errorHandler';
+
+export type FilterKind = 'string' | 'number' | 'boolean' | 'date' | 'enum' | 'ref';
+
+export interface FilterSpec {
+  kind: FilterKind;
+  options?: readonly string[];
+}
+
+/** Field được phép lọc của một entity (tên cột Prisma, field ref là `<tên>Id`) */
+export type FilterSpecs = Record<string, FilterSpec>;
+
+const OPERATORS = ['gte', 'lte'] as const;
+const RANGE_KINDS: readonly FilterKind[] = ['number', 'date'];
+
+function invalid(path: string, message: string): HttpError {
+  return new HttpError(422, 'VALIDATION_ERROR', 'Tham số lọc không hợp lệ', [{ path, message }]);
+}
+
+function parseScalar(path: string, spec: FilterSpec, value: unknown): unknown {
+  if (typeof value !== 'string' || value === '') throw invalid(path, 'Cần đúng một giá trị không rỗng');
+  switch (spec.kind) {
+    case 'number': {
+      const n = Number(value);
+      if (!Number.isFinite(n)) throw invalid(path, 'Không phải số');
+      return n;
+    }
+    case 'boolean':
+      if (value !== 'true' && value !== 'false') throw invalid(path, 'Chỉ nhận true hoặc false');
+      return value === 'true';
+    case 'date': {
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) throw invalid(path, 'Không phải ngày hợp lệ (ISO 8601)');
+      return d;
+    }
+    case 'enum':
+      if (!spec.options?.includes(value)) throw invalid(path, `Giá trị hợp lệ: ${spec.options?.join(', ')}`);
+      return value;
+    default:
+      return value;
+  }
+}
+
+/**
+ * `filter[status]=active`, `filter[price][gte]=10&filter[price][lte]=50` thành điều kiện `where` của Prisma.
+ * string: chứa; enum/boolean/ref/number/date: bằng; number/date còn có khoảng gte/lte.
+ * Field không có trong schema trả 400, giá trị sai kiểu trả 422.
+ */
+export function buildFilter(raw: unknown, specs: FilterSpecs): Record<string, unknown> {
+  if (raw === undefined) return {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new HttpError(400, 'BAD_REQUEST', 'filter phải có dạng filter[<field>]=<giá trị>');
+  }
+  const where: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(raw)) {
+    const spec = Object.hasOwn(specs, field) ? specs[field] : undefined;
+    if (!spec) {
+      throw new HttpError(400, 'BAD_REQUEST', `Không lọc được theo "${field}", field hợp lệ: ${Object.keys(specs).join(', ')}`);
+    }
+    const path = `filter[${field}]`;
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      if (!RANGE_KINDS.includes(spec.kind)) throw invalid(path, 'Field này chỉ lọc theo một giá trị');
+      const range: Record<string, unknown> = {};
+      for (const [op, operand] of Object.entries(value)) {
+        if (!(OPERATORS as readonly string[]).includes(op)) {
+          throw new HttpError(400, 'BAD_REQUEST', `Toán tử "${op}" không hỗ trợ, dùng: ${OPERATORS.join(', ')}`);
+        }
+        range[op] = parseScalar(`${path}[${op}]`, spec, operand);
+      }
+      where[field] = range;
+    } else if (spec.kind === 'string') {
+      if (typeof value !== 'string' || value === '') throw invalid(path, 'Cần đúng một giá trị không rỗng');
+      where[field] = { contains: value{{#if (eq db.id "postgres")}}, mode: 'insensitive'{{/if}} };
+    } else {
+      where[field] = { equals: parseScalar(path, spec, value) };
+    }
+  }
+  return where;
+}
+
+export const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const;
+export type Metric = (typeof METRICS)[number];
+
+export interface StatsQuery {
+  metric: Metric;
+  field?: string;
+}
+
+/** `?metric=sum&field=price`: `count` không cần field, các metric còn lại cần field kiểu number */
+export function parseStatsQuery(query: { metric?: unknown; field?: unknown }, numericFields: readonly string[]): StatsQuery {
+  const { metric, field } = query;
+  if (typeof metric !== 'string' || !(METRICS as readonly string[]).includes(metric)) {
+    throw invalid('metric', `Giá trị hợp lệ: ${METRICS.join(', ')}`);
+  }
+  if (metric === 'count') return { metric };
+  if (typeof field !== 'string' || !numericFields.includes(field)) {
+    throw invalid('field', numericFields.length > 0 ? `Cần field kiểu number: ${numericFields.join(', ')}` : 'Entity không có field kiểu number');
+  }
+  return { metric: metric as Metric, field };
+}

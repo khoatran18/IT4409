@@ -1,5 +1,10 @@
-/** Route do trang entity (danh sách, thêm, chi tiết, sửa) chiếm; page tùy biến trùng route này bị bỏ qua. */
+/** Route do trang entity (danh sách, thêm, chi tiết, sửa) và trang tài khoản chiếm; page tùy biến trùng route này bị bỏ qua. */
 export const reservedRoutes: string[] = [
+  '/users',
+  '/account/password',
+{{#if auth.allowSelfRegister}}
+  '/register',
+{{/if}}
 {{#each entities}}
   '/{{this.pluralKebab}}',
   '/{{this.pluralKebab}}/new',

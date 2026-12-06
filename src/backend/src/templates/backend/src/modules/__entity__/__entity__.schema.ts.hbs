@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt do server quản lý nên bị bỏ qua */
+/** Dùng cho cả tạo mới và cập nhật; id, createdAt, updatedAt, ownerId do server quản lý nên bị bỏ qua. Field ref gửi bằng `<tên>Id` */
 export const {{entity.camel}}InputSchema = z.object({
 {{#each entity.fields}}
-  {{name}}: {{zodExpr this}},
+  {{columnName this}}: {{zodExpr this}},
 {{/each}}
 });
 

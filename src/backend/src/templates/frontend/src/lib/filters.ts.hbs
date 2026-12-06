@@ -1,0 +1,50 @@
+import type { FieldMeta } from './fields'
+
+/** Giá trị đang nhập ở bộ lọc cột: chuỗi, hoặc khoảng `{ from, to }` cho number/date */
+export type FilterInput = string | { from?: string; to?: string }
+export type FilterInputs = Record<string, FilterInput | undefined>
+
+/** Field có thể bật bộ lọc, gồm cả cột thời gian hệ thống */
+export function filterableFields(fields: FieldMeta[]): FieldMeta[] {
+  const system = (name: string): FieldMeta => ({ name, type: 'date', required: false, unique: false, options: [] })
+  return [...fields, system('createdAt'), system('updatedAt')]
+}
+
+/** Tên field trong query: field ref lọc theo `<tên>Id` */
+export function filterKey(field: FieldMeta): string {
+  return field.ref?.idName ?? field.name
+}
+
+function isRange(value: FilterInput | undefined): value is { from?: string; to?: string } {
+  return typeof value === 'object' && value !== null
+}
+
+/** Chuyển các ô đã nhập thành `filter` của API; ô trống bị bỏ qua, ô số sai định dạng cũng bỏ qua để không gây 422. */
+export function buildFilter(fields: FieldMeta[], inputs: FilterInputs): Record<string, unknown> {
+  const filter: Record<string, unknown> = {}
+  for (const field of fields) {
+    const input = inputs[field.name]
+    if (input === undefined) continue
+    const key = filterKey(field)
+    if (field.type === 'number' || field.type === 'date') {
+      const range = isRange(input) ? input : { from: input, to: undefined }
+      const valid = (v?: string) => v !== undefined && v.trim() !== '' && (field.type === 'date' || !Number.isNaN(Number(v)))
+      const bounds: Record<string, string> = {}
+      if (valid(range.from)) bounds.gte = String(range.from).trim()
+      if (valid(range.to)) bounds.lte = String(range.to).trim()
+      if (Object.keys(bounds).length > 0) filter[key] = bounds
+    } else if (typeof input === 'string' && input.trim() !== '') {
+      filter[key] = input.trim()
+    }
+  }
+  return filter
+}
+
+/** Điều kiện của thẻ thống kê: một cặp field = giá trị; trả undefined nếu chưa cấu hình hoặc giá trị không dùng được */
+export function singleFilter(fields: FieldMeta[], name: string, value: string): Record<string, unknown> | undefined {
+  if (name === '' || value === '') return undefined
+  const field = filterableFields(fields).find((f) => f.name === name)
+  if (!field) return undefined
+  if (field.type === 'number' && Number.isNaN(Number(value))) return undefined
+  return { [filterKey(field)]: value }
+}

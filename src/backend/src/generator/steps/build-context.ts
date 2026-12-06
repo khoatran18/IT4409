@@ -1,16 +1,83 @@
-import type { PageContext, TemplateContext } from '@codeflow/schema';
+import type {
+  PageContext,
+  ProjectSchema,
+  TemplateContext,
+} from '@codeflow/schema';
+import { dbProfiles, type DbEnv } from '../db-profiles';
 import { kebabCase, pascalCase } from '../helpers/case';
+import type { DeployContext, DeployOptions } from '../types';
 import type { NormalizedProject } from './normalize';
+
+export type RenderContext = TemplateContext & { deploy: DeployContext };
 
 function pageComponentName(route: string, id: string): string {
   const base = pascalCase(route) || pascalCase(id);
   return `${base}Page`;
 }
 
-export function buildContext({
-  schema,
-  names,
-}: NormalizedProject): TemplateContext {
+/** Field làm nhãn của entity: `displayField` khai báo, nếu không thì field string đầu tiên, cuối cùng là id */
+function displayFieldOf(entity: ProjectSchema['entities'][number]): string {
+  return (
+    entity.displayField ??
+    entity.fields.find((f) => f.type === 'string')?.name ??
+    'id'
+  );
+}
+
+function packages(map: Record<string, string>) {
+  return Object.entries(map).map(([name, version]) => ({ name, version }));
+}
+
+function buildDeploy(
+  database: ProjectSchema['meta']['database'],
+  projectName: string,
+  options: DeployOptions,
+): DeployContext {
+  const profile = dbProfiles[database];
+  const composeEnv: DbEnv = {
+    host: 'db',
+    port: String(profile.defaultPort),
+    name: `\${DB_NAME:-${projectName}}`,
+    user: '${DB_USER:-app}',
+    password: '${DB_PASSWORD}',
+  };
+  const localEnv: DbEnv = {
+    host: 'localhost',
+    port: String(profile.defaultPort),
+    name: projectName,
+    user: 'app',
+    password: 'app',
+  };
+  return {
+    ...options,
+    db: {
+      id: profile.id,
+      prismaProvider: profile.prismaProvider,
+      image: profile.image,
+      port: profile.defaultPort,
+      service: profile.composeService({
+        ...composeEnv,
+        password: '${DB_PASSWORD:?đặt DB_PASSWORD trong .env}',
+      }),
+      composeUrl: profile.databaseUrl(composeEnv),
+      localUrl: profile.databaseUrl(localEnv),
+      env: Object.entries(profile.envDefaults).map(([key, value]) => ({
+        key,
+        value,
+      })),
+      driver: {
+        ...profile.driver,
+        dependencies: packages(profile.driver.dependencies),
+        devDependencies: packages(profile.driver.devDependencies),
+      },
+    },
+  };
+}
+
+export function buildContext(
+  { schema, names }: NormalizedProject,
+  deploy: DeployOptions,
+): RenderContext {
   const pages: PageContext[] = schema.pages.map((page) => ({
     id: page.id,
     route: page.route,
@@ -19,10 +86,13 @@ export function buildContext({
     requireRole: page.requireRole,
   }));
 
+  const kebabName = kebabCase(schema.meta.name) || 'app';
+  const entityByName = new Map(schema.entities.map((e) => [e.name, e]));
+
   return {
     project: {
       name: schema.meta.name,
-      kebabName: kebabCase(schema.meta.name),
+      kebabName,
       version: schema.meta.version,
     },
     db: { id: schema.meta.database },
@@ -32,17 +102,34 @@ export function buildContext({
       ...names[entity.name],
       name: entity.name,
       ownerOnly: entity.ownerOnly,
-      fields: entity.fields.map((field) => ({
-        name: field.name,
-        type: field.type,
-        required: field.required ?? false,
-        unique: field.unique ?? false,
-        options: field.options ?? [],
-        ...(field.default !== undefined ? { default: field.default } : {}),
-      })),
+      displayField: displayFieldOf(entity),
+      fields: entity.fields.map((field) => {
+        const target = field.entity
+          ? entityByName.get(field.entity)
+          : undefined;
+        return {
+          name: field.name,
+          type: field.type,
+          required: field.required ?? false,
+          unique: field.unique ?? false,
+          options: field.options ?? [],
+          ...(field.default !== undefined ? { default: field.default } : {}),
+          ...(field.type === 'ref' && target
+            ? {
+                ref: {
+                  ...names[target.name],
+                  name: target.name,
+                  displayField: displayFieldOf(target),
+                  idName: `${field.name}Id`,
+                },
+              }
+            : {}),
+        };
+      }),
       permissions: schema.permissions[entity.name] ?? {},
     })),
     pages,
     schema,
+    deploy: buildDeploy(schema.meta.database, kebabName, deploy),
   };
 }

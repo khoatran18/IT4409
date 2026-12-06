@@ -62,6 +62,9 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         })),
       );
     }
+    if (err.code === 'P2003') {
+      return send(res, 409, 'CONFLICT', 'Bản ghi đang được tham chiếu hoặc tham chiếu tới bản ghi không tồn tại');
+    }
     if (err.code === 'P2025') {
       return send(res, 404, 'NOT_FOUND', 'Không tìm thấy bản ghi');
     }

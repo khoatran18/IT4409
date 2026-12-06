@@ -1,0 +1,56 @@
+import type { NextFunction, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env';
+import { prisma } from '../lib/prisma';
+import { HttpError } from './errorHandler';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+declare module 'express-serve-static-core' {
+  interface Request {
+    user?: AuthUser;
+  }
+}
+
+export const unauthenticated = (message = 'Cần đăng nhập') =>
+  new HttpError(401, 'UNAUTHENTICATED', message);
+
+export function signAccessToken(user: AuthUser, expiresInSeconds: number): string {
+  return jwt.sign({ role: user.role }, env.JWT_SECRET, {
+    subject: user.id,
+    expiresIn: expiresInSeconds,
+  });
+}
+
+function verifyAccessToken(token: string): string {
+  try {
+    const payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (typeof payload.sub === 'string') return payload.sub;
+  } catch {
+    // hết hạn hoặc sai chữ ký
+  }
+  throw unauthenticated('Token không hợp lệ hoặc đã hết hạn');
+}
+
+/** Xác thực Bearer token, nạp lại user từ DB để role mới và việc khóa tài khoản có hiệu lực ngay */
+export async function authenticate(req: Request, _res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) throw unauthenticated();
+  const user = await prisma.user.findUnique({
+    where: { id: verifyAccessToken(header.slice('Bearer '.length)) },
+    select: { id: true, email: true, role: true, active: true },
+  });
+  if (!user?.active) throw unauthenticated('Tài khoản không còn hiệu lực');
+  req.user = { id: user.id, email: user.email, role: user.role };
+  next();
+}
+
+/** User của request; chỉ gọi ở route đã đi qua authenticate */
+export function currentUser(req: Request): AuthUser {
+  if (!req.user) throw unauthenticated();
+  return req.user;
+}

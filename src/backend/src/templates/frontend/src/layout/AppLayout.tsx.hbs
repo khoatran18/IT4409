@@ -17,13 +17,18 @@ const entityMenu: MenuItem[] = [
 {{/each}}
 ]
 
-const pageMenu: MenuItem[] = [
+const pageMenu = ([
 {{#each pages}}
   { title: {{{json this.title}}}, route: {{{json this.route}}}, requireRole: {{{json this.requireRole}}} },
 {{/each}}
-].filter((item) => !isReserved(item.route))
+] as MenuItem[]).filter((item) => !isReserved(item.route))
 
-const menu: MenuItem[] = [...entityMenu, ...pageMenu]
+const accountMenu: MenuItem[] = [
+  { title: 'Người dùng', route: '/users', requireRole: ['admin'] },
+  { title: 'Đổi mật khẩu', route: '/account/password', requireRole: [] },
+]
+
+const menu: MenuItem[] = [...entityMenu, ...pageMenu, ...accountMenu]
 
 const shellStyle: CSSProperties = { display: 'grid', gridTemplateColumns: '220px 1fr', minHeight: '100vh' }
 const sidebarStyle: CSSProperties = { display: 'grid', alignContent: 'start', gap: 8, padding: 16, borderRight: '1px solid #ddd' }

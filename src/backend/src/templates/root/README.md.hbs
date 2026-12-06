@@ -1,0 +1,78 @@
+# {{project.name}}
+
+Ứng dụng được sinh bởi CodeFlow Studio, gồm ba container: `frontend` (nginx + giao diện React), `backend` (Node + Prisma) và `db` ({{deploy.db.id}}).
+
+## Chạy
+
+Chỉ cần Docker (có `docker compose`).
+
+- Linux / macOS: `bash start.sh` (hoặc `chmod +x start.sh && ./start.sh`)
+- Windows: bấm đúp `start.bat`, hoặc chạy `start.ps1` trong PowerShell
+
+Script tự tạo `.env` từ `.env.example` nếu chưa có (giữ nguyên `.env` đã có), rồi chạy `docker compose up -d --build --wait`. Xong sẽ in địa chỉ truy cập, mặc định http://localhost:8080.
+
+Lần đầu build mất vài phút vì phải tải image và cài thư viện.
+
+## Đăng nhập và tài khoản
+
+- Đăng nhập bằng tài khoản admin trong `.env`. Sau đó vào **Người dùng** (chỉ admin) để tạo tài khoản, gán role và khóa/mở khóa.
+{{#if auth.allowSelfRegister}}
+- Ứng dụng cho phép tự đăng ký tại `/register`; tài khoản mới có role `user`.
+{{else}}
+- Ứng dụng không cho tự đăng ký; chỉ admin tạo tài khoản.
+{{/if}}
+- Mọi người dùng đổi mật khẩu tại **Đổi mật khẩu**.
+- Role: {{#each roles}}`{{this}}`{{#unless @last}}, {{/unless}}{{/each}} (từ cao xuống thấp). Quyền từng role trên mỗi entity được cấu hình lúc thiết kế; bản ghi của entity bật owner-only chỉ chủ sở hữu và admin thấy.
+
+## API
+
+Mọi đường dẫn bắt đầu bằng `/api`, gửi `Authorization: Bearer <accessToken>`.
+
+| Đường dẫn | Việc |
+|---|---|
+| `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me`, `POST /auth/change-password` | Phiên đăng nhập |
+| `GET/POST /users`, `PUT /users/:id/role`, `PUT /users/:id/status` | Quản lý người dùng (admin) |
+{{#each entities}}
+| `/{{this.pluralKebab}}` | CRUD {{this.pascal}}: `GET` (phân trang `page`, `pageSize`; `sort=<field>:asc`; `q=`; `filter[<field>]=`), `GET /:id`, `POST`, `PUT /:id`, `DELETE /:id` |
+| `GET /{{this.pluralKebab}}/stats?metric=count` | Thống kê (`count`, `sum`, `avg`, `min`, `max` kèm `field=` kiểu number), nhận cùng `filter[...]` |
+{{/each}}
+| `GET /health` | Kiểm tra DB |
+
+Lỗi trả dạng `{ "error": { "code", "message", "details" } }`; `422` sai dữ liệu, `409` trùng giá trị unique hoặc bản ghi còn được tham chiếu.
+
+## Dừng
+
+- `stop.sh` / `stop.bat`: dừng, giữ dữ liệu.
+- `stop.sh --purge`: dừng và xóa cả dữ liệu (có hỏi xác nhận).
+
+## Cấu hình (`.env`)
+
+| Biến | Ý nghĩa |
+|---|---|
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Database; `DB_PASSWORD` đã được sinh ngẫu nhiên |
+| `DB_PORT` | Cổng database mở ra máy host (chỉ localhost) |
+| `JWT_SECRET`, `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | Ký token đăng nhập |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tài khoản admin đầu tiên, chỉ được tạo khi chưa có user nào (đổi giá trị sau đó không đổi mật khẩu; dùng chức năng đổi mật khẩu) |
+| `FRONTEND_PORT` | Cổng truy cập ứng dụng (mặc định 8080) |
+| `RATE_LIMIT_PER_MIN` | Giới hạn số request mỗi phút cho mỗi IP |
+| `CORS_ORIGIN` | Chỉ cần khi frontend chạy ở origin khác |
+| `DATABASE_URL` | Chỉ đặt khi dùng database ngoài docker compose |
+
+Cổng bị chiếm: đổi `FRONTEND_PORT` hoặc `DB_PORT` trong `.env` rồi chạy lại.
+
+## Bảo mật
+
+- `.env` và `.env.example` chứa secret và mật khẩu admin. Không commit `.env` lên git và không chia sẻ công khai.
+- Đổi mật khẩu admin sau lần đăng nhập đầu.
+- Khi triển khai thật, dùng secret mới (`DB_PASSWORD`, `JWT_SECRET`) và đặt ứng dụng sau HTTPS.
+- Không dùng chung secret giữa các ứng dụng.
+
+## Cấu trúc
+
+```
+frontend/              giao diện (Vite + React), nginx proxy /api sang backend
+backend/               API (Express + Prisma), prisma/schema.prisma
+docker-compose.yml
+.env.example
+start.* / stop.*
+```

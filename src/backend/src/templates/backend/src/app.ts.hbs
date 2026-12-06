@@ -1,9 +1,13 @@
 import express from 'express';
 import { env, trustProxySetting } from './config/env';
 import { prisma } from './lib/prisma';
+import { authenticate } from './middleware/auth';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { logger } from './middleware/logger';
 import { rateLimit } from './middleware/rateLimit';
+import { requireAdmin } from './middleware/rbac';
+import { authRouter } from './modules/auth/auth.routes';
+import { usersRouter } from './modules/users/users.routes';
 {{#each entities}}
 import { {{camel}}Router } from './modules/{{kebab}}/{{kebab}}.routes';
 {{/each}}
@@ -11,6 +15,8 @@ import { {{camel}}Router } from './modules/{{kebab}}/{{kebab}}.routes';
 export function createApp() {
   const app = express();
   app.set('trust proxy', trustProxySetting(env.TRUST_PROXY));
+  // cần cho filter[<field>][gte]=...
+  app.set('query parser', 'extended');
 
   app.use(logger);
 
@@ -25,9 +31,12 @@ export function createApp() {
 
   app.use(rateLimit(env.RATE_LIMIT_PER_MIN));
   app.use(express.json());
-  // Tuần 4: gắn middleware đăng nhập (parse token) ngay đây; phân quyền gắn trong từng router.
+
+  // Thứ tự lớp: logger, rateLimit, auth, rbac (authorize gắn trong từng router)
+  app.use('/api/auth', authRouter);
+  app.use('/api/users', authenticate, requireAdmin, usersRouter);
 {{#each entities}}
-  app.use('/api/{{pluralKebab}}', {{camel}}Router);
+  app.use('/api/{{pluralKebab}}', authenticate, {{camel}}Router);
 {{/each}}
 
   app.use(notFound);

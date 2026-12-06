@@ -48,7 +48,9 @@ function withDefaultPermissions(
 }
 
 export function normalize(schema: ProjectSchema): NormalizedProject {
-  const roles = [...new Set(['admin', 'user', ...schema.roles])];
+  // Thứ bậc từ cao xuống thấp: admin, các role tùy chọn theo thứ tự khai báo, user
+  const custom = schema.roles.filter((r) => r !== 'admin' && r !== 'user');
+  const roles = ['admin', ...new Set(custom), 'user'];
   const names = Object.fromEntries(
     schema.entities.map((entity) => [entity.name, nameForms(entity.name)]),
   );
