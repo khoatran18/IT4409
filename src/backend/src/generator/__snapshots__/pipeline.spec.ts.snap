@@ -158,12 +158,12 @@ CMD ["sh", "-c", "npx prisma db push && node dist/seed.js && exec node dist/serv
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",
+    "pg": "^8.16.0",
     "@prisma/client": "^7.10.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.0.0",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
-    "pg": "^8.16.0",
     "prisma": "^7.10.0",
     "zod": "^4.0.0"
   },
@@ -254,6 +254,8 @@ import { studentRouter } from './modules/student/student.routes';
 export function createApp() {
   const app = express();
   app.set('trust proxy', trustProxySetting(env.TRUST_PROXY));
+  // cần cho filter[<field>][gte]=...
+  app.set('query parser', 'extended');
 
   app.use(logger);
 
@@ -328,6 +330,145 @@ export function ttlSeconds(value: string): number {
     "path": "backend/src/config/env.ts",
   },
   {
+    "content": "import { HttpError } from '../middleware/errorHandler';
+
+export type FilterKind =
+  'string' | 'number' | 'boolean' | 'date' | 'enum' | 'ref';
+
+export interface FilterSpec {
+  kind: FilterKind;
+  options?: readonly string[];
+}
+
+/** Field được phép lọc của một entity (tên cột Prisma, field ref là \`<tên>Id\`) */
+export type FilterSpecs = Record<string, FilterSpec>;
+
+const OPERATORS = ['gte', 'lte'] as const;
+const RANGE_KINDS: readonly FilterKind[] = ['number', 'date'];
+
+function invalid(path: string, message: string): HttpError {
+  return new HttpError(422, 'VALIDATION_ERROR', 'Tham số lọc không hợp lệ', [
+    { path, message },
+  ]);
+}
+
+function parseScalar(path: string, spec: FilterSpec, value: unknown): unknown {
+  if (typeof value !== 'string' || value === '')
+    throw invalid(path, 'Cần đúng một giá trị không rỗng');
+  switch (spec.kind) {
+    case 'number': {
+      const n = Number(value);
+      if (!Number.isFinite(n)) throw invalid(path, 'Không phải số');
+      return n;
+    }
+    case 'boolean':
+      if (value !== 'true' && value !== 'false')
+        throw invalid(path, 'Chỉ nhận true hoặc false');
+      return value === 'true';
+    case 'date': {
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime()))
+        throw invalid(path, 'Không phải ngày hợp lệ (ISO 8601)');
+      return d;
+    }
+    case 'enum':
+      if (!spec.options?.includes(value))
+        throw invalid(path, \`Giá trị hợp lệ: \${spec.options?.join(', ')}\`);
+      return value;
+    default:
+      return value;
+  }
+}
+
+/**
+ * \`filter[status]=active\`, \`filter[price][gte]=10&filter[price][lte]=50\` thành điều kiện \`where\` của Prisma.
+ * string: chứa; enum/boolean/ref/number/date: bằng; number/date còn có khoảng gte/lte.
+ * Field không có trong schema trả 400, giá trị sai kiểu trả 422.
+ */
+export function buildFilter(
+  raw: unknown,
+  specs: FilterSpecs,
+): Record<string, unknown> {
+  if (raw === undefined) return {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new HttpError(
+      400,
+      'BAD_REQUEST',
+      'filter phải có dạng filter[<field>]=<giá trị>',
+    );
+  }
+  const where: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(raw)) {
+    const spec = Object.hasOwn(specs, field) ? specs[field] : undefined;
+    if (!spec) {
+      throw new HttpError(
+        400,
+        'BAD_REQUEST',
+        \`Không lọc được theo "\${field}", field hợp lệ: \${Object.keys(specs).join(', ')}\`,
+      );
+    }
+    const path = \`filter[\${field}]\`;
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      if (!RANGE_KINDS.includes(spec.kind))
+        throw invalid(path, 'Field này chỉ lọc theo một giá trị');
+      const range: Record<string, unknown> = {};
+      for (const [op, operand] of Object.entries(value)) {
+        if (!(OPERATORS as readonly string[]).includes(op)) {
+          throw new HttpError(
+            400,
+            'BAD_REQUEST',
+            \`Toán tử "\${op}" không hỗ trợ, dùng: \${OPERATORS.join(', ')}\`,
+          );
+        }
+        range[op] = parseScalar(\`\${path}[\${op}]\`, spec, operand);
+      }
+      where[field] = range;
+    } else if (spec.kind === 'string') {
+      if (typeof value !== 'string' || value === '')
+        throw invalid(path, 'Cần đúng một giá trị không rỗng');
+      where[field] = { contains: value, mode: 'insensitive' };
+    } else {
+      where[field] = { equals: parseScalar(path, spec, value) };
+    }
+  }
+  return where;
+}
+
+export const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const;
+export type Metric = (typeof METRICS)[number];
+
+export interface StatsQuery {
+  metric: Metric;
+  field?: string;
+}
+
+/** \`?metric=sum&field=price\`: \`count\` không cần field, các metric còn lại cần field kiểu number */
+export function parseStatsQuery(
+  query: { metric?: unknown; field?: unknown },
+  numericFields: readonly string[],
+): StatsQuery {
+  const { metric, field } = query;
+  if (
+    typeof metric !== 'string' ||
+    !(METRICS as readonly string[]).includes(metric)
+  ) {
+    throw invalid('metric', \`Giá trị hợp lệ: \${METRICS.join(', ')}\`);
+  }
+  if (metric === 'count') return { metric };
+  if (typeof field !== 'string' || !numericFields.includes(field)) {
+    throw invalid(
+      'field',
+      numericFields.length > 0
+        ? \`Cần field kiểu number: \${numericFields.join(', ')}\`
+        : 'Entity không có field kiểu number',
+    );
+  }
+  return { metric: metric as Metric, field };
+}
+",
+    "path": "backend/src/lib/filter.ts",
+  },
+  {
     "content": "import { PrismaPg } from '@prisma/adapter-pg';
 import { env } from '../config/env';
 import { PrismaClient } from '../generated/prisma/client';
@@ -347,6 +488,8 @@ export const listQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
   sort: z.string().optional(),
   q: z.string().trim().optional(),
+  /** \`filter[<field>]=...\`, kiểm tra ở lib/filter */
+  filter: z.unknown().optional(),
 });
 
 export type ListQuery = z.infer<typeof listQuerySchema>;
@@ -947,6 +1090,10 @@ export async function list(req: Request, res: Response) {
   );
 }
 
+export async function stats(req: Request, res: Response) {
+  res.json({ data: await service.statsStudent(req.query, currentUser(req)) });
+}
+
 export async function get(req: Request<{ id: string }>, res: Response) {
   res.json({ data: await service.getStudent(req.params.id, currentUser(req)) });
 }
@@ -984,6 +1131,7 @@ import { studentInputSchema } from './student.schema';
 export const studentRouter = Router();
 
 studentRouter.get('/', authorize('Student', 'read'), controller.list);
+studentRouter.get('/stats', authorize('Student', 'read'), controller.stats);
 studentRouter.get('/:id', authorize('Student', 'read'), controller.get);
 studentRouter.post(
   '/',
@@ -1019,6 +1167,11 @@ export type StudentInput = z.infer<typeof studentInputSchema>;
     "content": "import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
+import {
+  buildFilter,
+  parseStatsQuery,
+  type FilterSpecs,
+} from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import type { StudentInput } from './student.schema';
@@ -1032,10 +1185,32 @@ const SORTABLE = [
   'updatedAt',
 ] as const;
 
+/** Field lọc được bằng \`filter[...]\`; field ref lọc theo \`<tên>Id\` như khi sort */
+const FILTERABLE: FilterSpecs = {
+  name: { kind: 'string' },
+  email: { kind: 'string' },
+  age: { kind: 'number' },
+  createdAt: { kind: 'date' },
+  updatedAt: { kind: 'date' },
+};
+
+/** Field kiểu number dùng được cho stats sum/avg/min/max */
+const NUMERIC = ['age'] as const;
+
 const SEARCHABLE = ['name', 'email'] as const;
 
+/** Điều kiện chung của danh sách và thống kê: bộ lọc cột, phạm vi chủ sở hữu */
+function scopedWhere(
+  filter: unknown,
+  user: AuthUser,
+): Prisma.StudentWhereInput {
+  return {
+    AND: [buildFilter(filter, FILTERABLE) as Prisma.StudentWhereInput],
+  };
+}
+
 export async function listStudent(
-  { page, pageSize, sort, q }: ListQuery,
+  { page, pageSize, sort, q, filter }: ListQuery,
   user: AuthUser,
 ) {
   const search = (
@@ -1047,7 +1222,9 @@ export async function listStudent(
         }
       : {}
   ) as Prisma.StudentWhereInput;
-  const where: Prisma.StudentWhereInput = { ...search };
+  const where: Prisma.StudentWhereInput = {
+    AND: [search, scopedWhere(filter, user)],
+  };
   const [total, rows] = await Promise.all([
     prisma.student.count({ where }),
     prisma.student.findMany({
@@ -1058,6 +1235,27 @@ export async function listStudent(
     }),
   ]);
   return { data: rows, meta: { page, pageSize, total } };
+}
+
+/** \`count\` đếm bản ghi; sum/avg/min/max cần \`field\` kiểu number. Không có bản ghi: sum là 0, còn lại null */
+export async function statsStudent(
+  query: { metric?: unknown; field?: unknown; filter?: unknown },
+  user: AuthUser,
+) {
+  const { metric, field } = parseStatsQuery(query, NUMERIC);
+  const where = scopedWhere(query.filter, user);
+  if (metric === 'count' || !field) {
+    return { value: await prisma.student.count({ where }) };
+  }
+  const result = (await prisma.student.aggregate({
+    where,
+    [\`_\${metric}\`]: { [field]: true },
+  } as Prisma.StudentAggregateArgs)) as unknown as Record<
+    string,
+    Record<string, number | null>
+  >;
+  const value = result[\`_\${metric}\`][field];
+  return { value: value ?? (metric === 'sum' ? 0 : null) };
 }
 
 export async function getStudent(id: string, user: AuthUser) {
@@ -1556,13 +1754,10 @@ import ProtectedRoute from './auth/ProtectedRoute';
 import AppLayout from './layout/AppLayout';
 import PagePlaceholder from './pages/PagePlaceholder';
 import { isReserved } from './routes';
+import StudentsPage from './pages/StudentsPage';
 import StudentList from './pages/student/ListPage';
 import StudentForm from './pages/student/FormPage';
 import StudentDetail from './pages/student/DetailPage';
-
-function StudentsPage() {
-  return <PagePlaceholder title="Sinh viên" />;
-}
 
 interface CustomPage {
   route: string;
@@ -1570,13 +1765,15 @@ interface CustomPage {
   element: ReactElement;
 }
 
-const customPages: CustomPage[] = [
-  {
-    route: '/students',
-    requireRole: ['admin', 'user'],
-    element: <StudentsPage />,
-  },
-].filter((page) => !isReserved(page.route));
+const customPages = (
+  [
+    {
+      route: '/students',
+      requireRole: ['admin', 'user'],
+      element: <StudentsPage />,
+    },
+  ] as CustomPage[]
+).filter((page) => !isReserved(page.route));
 
 export default function App() {
   return (
@@ -1735,6 +1932,14 @@ export function parseApiError(error: unknown): ApiErrorInfo {
 
 export function errorMessage(error: unknown): string {
   return parseApiError(error).message;
+}
+
+/** Thông báo khi xóa thất bại: 409 nghĩa là bản ghi còn được bản ghi khác tham chiếu. */
+export function deleteErrorMessage(error: unknown): string {
+  const info = parseApiError(error);
+  return info.status === 409
+    ? 'Không thể xóa: bản ghi đang được tham chiếu bởi bản ghi khác'
+    : info.message;
 }
 ",
     "path": "frontend/src/api/errors.ts",
@@ -1899,10 +2104,20 @@ export function useAuth(): AuthState {
   {
     "content": "import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { parseApiError } from '../api/errors';
 import { useAuth } from './AuthContext';
 
 const style = { padding: 24, maxWidth: 360 };
 const formStyle = { display: 'grid', gap: 12 };
+
+/** 401: sai email hoặc mật khẩu; 403: tài khoản bị khóa; còn lại hiện thông báo của server. */
+function loginErrorMessage(error: unknown): string {
+  const info = parseApiError(error);
+  if (info.status === 401) return 'Sai email hoặc mật khẩu';
+  if (info.status === 403)
+    return 'Tài khoản đã bị khóa, hãy liên hệ quản trị viên';
+  return info.message;
+}
 
 export default function LoginPage() {
   const { user, login } = useAuth();
@@ -1921,8 +2136,8 @@ export default function LoginPage() {
     try {
       await login(email, password);
       navigate(from, { replace: true });
-    } catch {
-      setError('Sai email hoặc mật khẩu');
+    } catch (err) {
+      setError(loginErrorMessage(err));
     }
   }
 
@@ -2001,6 +2216,897 @@ export default function ProtectedRoute({
   },
   {
     "content": "import type { CSSProperties } from 'react';
+import { useFire } from '../runtime/PageState';
+import { bool, str, type Props } from '../runtime/props';
+
+const base: CSSProperties = {
+  padding: '6px 14px',
+  borderRadius: 6,
+  border: '1px solid #2563eb',
+  cursor: 'pointer',
+};
+const primary: CSSProperties = {
+  ...base,
+  background: '#2563eb',
+  color: '#fff',
+};
+const secondary: CSSProperties = {
+  ...base,
+  background: 'transparent',
+  color: '#2563eb',
+};
+
+export default function Button({
+  props,
+  events,
+}: {
+  props: Props;
+  events?: Record<string, string>;
+}) {
+  const fire = useFire(events);
+  return (
+    <button
+      type="button"
+      style={props.variant === 'secondary' ? secondary : primary}
+      disabled={bool(props.disabled)}
+      onClick={() => fire('onClick')}
+    >
+      {str(props.text, 'Button')}
+    </button>
+  );
+}
+",
+    "path": "frontend/src/components/Button.tsx",
+  },
+  {
+    "content": "import type { CSSProperties, ReactNode } from 'react';
+import { str, type Props } from '../runtime/props';
+
+const style: CSSProperties = {
+  display: 'grid',
+  gap: 12,
+  padding: 16,
+  border: '1px solid #ddd',
+  borderRadius: 8,
+};
+
+export default function Card({
+  props,
+  children,
+}: {
+  props: Props;
+  children?: ReactNode;
+}) {
+  const title = str(props.title);
+  return (
+    <section style={style}>
+      {title && <strong>{title}</strong>}
+      {children}
+    </section>
+  );
+}
+",
+    "path": "frontend/src/components/Card.tsx",
+  },
+  {
+    "content": "import { useState, type CSSProperties } from 'react';
+import { useFire, usePageState } from '../runtime/PageState';
+import { str, type Props } from '../runtime/props';
+
+const fieldStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+  fontSize: 14,
+};
+
+export default function Checkbox({
+  props,
+  events,
+}: {
+  props: Props;
+  events?: Record<string, string>;
+}) {
+  const { values, setValue } = usePageState();
+  const fire = useFire(events);
+  const [local, setLocal] = useState(false);
+  const field = str(props.bindField);
+  const checked = field ? Boolean(values[field]) : local;
+
+  function change(next: boolean) {
+    if (field) setValue(field, next);
+    else setLocal(next);
+    fire('onChange', { values: field ? { ...values, [field]: next } : values });
+  }
+
+  return (
+    <label style={fieldStyle}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => change(e.target.checked)}
+      />
+      <span>{str(props.label)}</span>
+    </label>
+  );
+}
+",
+    "path": "frontend/src/components/Checkbox.tsx",
+  },
+  {
+    "content": "import type { CSSProperties, ReactNode } from 'react';
+import { ALIGN, bool, num, oneOf, type Props } from '../runtime/props';
+
+export default function Container({
+  props,
+  children,
+}: {
+  props: Props;
+  children?: ReactNode;
+}) {
+  const style: CSSProperties = {
+    display: 'flex',
+    flexDirection: props.direction === 'row' ? 'row' : 'column',
+    gap: num(props.gap, 16),
+    alignItems:
+      ALIGN[
+        oneOf(
+          props.align,
+          ['start', 'center', 'end', 'stretch'] as const,
+          'stretch',
+        )
+      ],
+    flexWrap: bool(props.wrap) ? 'wrap' : 'nowrap',
+  };
+  return <div style={style}>{children}</div>;
+}
+",
+    "path": "frontend/src/components/Container.tsx",
+  },
+  {
+    "content": "import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useParams } from 'react-router-dom';
+import { parseApiError } from '../api/errors';
+import {
+  initialValues,
+  mapFieldErrors,
+  toPayload,
+  validate,
+  type FieldMeta,
+  type FormValues,
+} from '../lib/fields';
+import { findEntity } from '../lib/entities';
+import { useFire } from '../runtime/PageState';
+import { str, type Props } from '../runtime/props';
+import RefSelect from './RefSelect';
+
+const formStyle: CSSProperties = { display: 'grid', gap: 12, maxWidth: 520 };
+const labelStyle: CSSProperties = { display: 'grid', gap: 4 };
+const checkStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+};
+const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 };
+const okStyle: CSSProperties = { color: '#15803d', fontSize: 13 };
+
+function FieldInput({
+  field,
+  value,
+  onChange,
+}: {
+  field: FieldMeta;
+  value: string | boolean;
+  onChange: (v: string | boolean) => void;
+}) {
+  if (field.type === 'boolean') {
+    return (
+      <input
+        type="checkbox"
+        name={field.name}
+        checked={Boolean(value)}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+    );
+  }
+  if (field.type === 'ref' && field.ref) {
+    return (
+      <RefSelect
+        entity={field.ref.name}
+        name={field.name}
+        value={String(value)}
+        onChange={onChange}
+      />
+    );
+  }
+  if (field.type === 'text') {
+    return (
+      <textarea
+        name={field.name}
+        rows={4}
+        value={String(value)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  }
+  if (field.type === 'enum') {
+    return (
+      <select
+        name={field.name}
+        value={String(value)}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">-- chọn --</option>
+        {field.options.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  const type =
+    field.type === 'number'
+      ? 'number'
+      : field.type === 'date'
+        ? 'date'
+        : 'text';
+  return (
+    <input
+      type={type}
+      step={field.type === 'number' ? 'any' : undefined}
+      name={field.name}
+      value={String(value)}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+/**
+ * Form tạo/sửa một entity. Có workflow gắn vào onSubmit thì sau khi kiểm tra hợp lệ, form chuyển dữ liệu
+ * cho workflow thay vì tự gọi API. Mode edit lấy id từ tham số \`:id\` của route.
+ */
+export default function Form({
+  props,
+  events,
+}: {
+  props: Props;
+  events?: Record<string, string>;
+}) {
+  const info = findEntity(str(props.entity));
+  const { id } = useParams();
+  const fire = useFire(events);
+  const editing = props.mode === 'edit';
+  const fields = info?.fields ?? [];
+  const [values, setValues] = useState<FormValues>(() => initialValues(fields));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!info || !editing || id === undefined) return;
+    let cancelled = false;
+    info.api
+      .get(id)
+      .then((record) => {
+        if (!cancelled) setValues(initialValues(info.fields, { ...record }));
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setFormError(parseApiError(e).message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [info, editing, id]);
+
+  if (!info)
+    return (
+      <p style={errorStyle}>Form: entity "{str(props.entity)}" không tồn tại</p>
+    );
+  if (editing && id === undefined)
+    return (
+      <p style={errorStyle}>Form sửa cần tham số :id trong route của trang</p>
+    );
+
+  function setValue(name: string, value: string | boolean) {
+    setValues((current) => ({ ...current, [name]: value }));
+    setErrors((current) => ({ ...current, [name]: '' }));
+    setSaved(false);
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!info) return;
+    setFormError('');
+    const clientErrors = validate(info.fields, values);
+    setErrors(clientErrors);
+    if (Object.keys(clientErrors).length > 0) return;
+
+    const payload = toPayload(info.fields, values);
+    if (fire('onSubmit', { values: payload })) return;
+    setSaving(true);
+    try {
+      if (editing && id !== undefined) await info.api.update(id, payload);
+      else {
+        await info.api.create(payload);
+        setValues(initialValues(info.fields));
+      }
+      setSaved(true);
+    } catch (err) {
+      const parsed = parseApiError(err);
+      setErrors(mapFieldErrors(info.fields, parsed.fields));
+      setFormError(Object.keys(parsed.fields).length > 0 ? '' : parsed.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form style={formStyle} onSubmit={handleSubmit} noValidate>
+      {info.fields.map((field) => (
+        <label
+          key={field.name}
+          style={field.type === 'boolean' ? checkStyle : labelStyle}
+        >
+          <span>
+            {field.name}
+            {field.required ? ' *' : ''}
+          </span>
+          <FieldInput
+            field={field}
+            value={values[field.name] ?? ''}
+            onChange={(v) => setValue(field.name, v)}
+          />
+          {errors[field.name] && (
+            <span style={errorStyle}>{errors[field.name]}</span>
+          )}
+        </label>
+      ))}
+      {formError && (
+        <span role="alert" style={errorStyle}>
+          {formError}
+        </span>
+      )}
+      {saved && (
+        <span role="status" style={okStyle}>
+          Đã lưu
+        </span>
+      )}
+      <div>
+        <button type="submit" disabled={saving}>
+          {saving ? 'Đang lưu...' : str(props.submitText, 'Lưu')}
+        </button>
+      </div>
+    </form>
+  );
+}
+",
+    "path": "frontend/src/components/Form.tsx",
+  },
+  {
+    "content": "import type { CSSProperties, ReactNode } from 'react';
+import { ALIGN, num, oneOf, type Props } from '../runtime/props';
+
+export default function Grid({
+  props,
+  children,
+}: {
+  props: Props;
+  children?: ReactNode;
+}) {
+  const columns = Math.min(Math.max(Math.round(num(props.columns, 2)), 1), 4);
+  const style: CSSProperties = {
+    display: 'grid',
+    gridTemplateColumns: \`repeat(\${columns}, minmax(0, 1fr))\`,
+    gap: num(props.gap, 16),
+    alignItems:
+      ALIGN[
+        oneOf(
+          props.align,
+          ['start', 'center', 'end', 'stretch'] as const,
+          'stretch',
+        )
+      ],
+  };
+  return <div style={style}>{children}</div>;
+}
+",
+    "path": "frontend/src/components/Grid.tsx",
+  },
+  {
+    "content": "import { num, str, type Props } from '../runtime/props';
+
+const margin = { margin: 0 };
+
+export default function Heading({ props }: { props: Props }) {
+  const level = Math.min(Math.max(Math.round(num(props.level, 2)), 1), 6);
+  const Tag = \`h\${level}\` as 'h1';
+  return <Tag style={margin}>{str(props.text, 'Tiêu đề')}</Tag>;
+}
+",
+    "path": "frontend/src/components/Heading.tsx",
+  },
+  {
+    "content": "import { useState, type CSSProperties } from 'react';
+import { useFire, usePageState } from '../runtime/PageState';
+import { oneOf, str, type Props } from '../runtime/props';
+
+const fieldStyle: CSSProperties = { display: 'grid', gap: 4, fontSize: 14 };
+
+export default function Input({
+  props,
+  events,
+}: {
+  props: Props;
+  events?: Record<string, string>;
+}) {
+  const { values, setValue } = usePageState();
+  const fire = useFire(events);
+  const [local, setLocal] = useState('');
+  const field = str(props.bindField);
+  const value = field ? str(values[field]) : local;
+
+  function change(next: string) {
+    if (field) setValue(field, next);
+    else setLocal(next);
+    fire('onChange', { values: field ? { ...values, [field]: next } : values });
+  }
+
+  return (
+    <label style={fieldStyle}>
+      {str(props.label) && <span>{str(props.label)}</span>}
+      <input
+        type={oneOf(
+          props.type,
+          ['text', 'number', 'password', 'email'] as const,
+          'text',
+        )}
+        placeholder={str(props.placeholder)}
+        value={value}
+        onChange={(e) => change(e.target.value)}
+      />
+    </label>
+  );
+}
+",
+    "path": "frontend/src/components/Input.tsx",
+  },
+  {
+    "content": "import { useEffect, useState, type CSSProperties } from 'react';
+import { errorMessage } from '../api/errors';
+import { findEntity } from '../lib/entities';
+
+interface Option {
+  id: string;
+  label: string;
+}
+
+interface RefSelectProps {
+  /** Tên entity đích của quan hệ */
+  entity: string;
+  /** Id bản ghi đang chọn, rỗng nếu chưa chọn */
+  value: string;
+  onChange: (id: string) => void;
+  name?: string;
+}
+
+const wrapStyle: CSSProperties = { display: 'grid', gap: 4 };
+const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 };
+const PAGE_SIZE = 100;
+
+/** Ô chọn bản ghi liên quan: tải danh sách từ API của entity đích, hiện \`displayField\` làm nhãn và có ô tìm kiếm. */
+export default function RefSelect({
+  entity,
+  value,
+  onChange,
+  name,
+}: RefSelectProps) {
+  const info = findEntity(entity);
+  const [options, setOptions] = useState<Option[]>([]);
+  const [selected, setSelected] = useState<Option | null>(null);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    if (!info) return;
+    let cancelled = false;
+    info.api
+      .list({ page: 1, pageSize: PAGE_SIZE, q: q || undefined })
+      .then((result) => {
+        if (cancelled) return;
+        setOptions(
+          result.data.map((row) => ({
+            id: row.id,
+            label: String(row[info.displayField] ?? row.id),
+          })),
+        );
+        setError('');
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [info, q]);
+
+  // bản ghi đang chọn có thể nằm ngoài kết quả tìm kiếm: tải riêng để vẫn hiện đúng nhãn
+  const listed = options.some((option) => option.id === value);
+  useEffect(() => {
+    if (!info || !value || listed) return;
+    let cancelled = false;
+    info.api
+      .get(value)
+      .then((row) => {
+        if (!cancelled)
+          setSelected({
+            id: row.id,
+            label: String(row[info.displayField] ?? row.id),
+          });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [info, value, listed]);
+
+  if (!info)
+    return <span style={errorStyle}>Entity "{entity}" không tồn tại</span>;
+
+  const extra =
+    value && !listed
+      ? selected?.id === value
+        ? selected
+        : { id: value, label: value }
+      : null;
+
+  return (
+    <div style={wrapStyle}>
+      <input
+        type="search"
+        placeholder={\`Tìm \${entity}\`}
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      <select
+        name={name}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">-- chọn {entity} --</option>
+        {extra && <option value={extra.id}>{extra.label}</option>}
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {error && <span style={errorStyle}>{error}</span>}
+    </div>
+  );
+}
+",
+    "path": "frontend/src/components/RefSelect.tsx",
+  },
+  {
+    "content": "import { useState, type CSSProperties } from 'react';
+import { useFire, usePageState } from '../runtime/PageState';
+import { list, str, type Props } from '../runtime/props';
+import RefSelect from './RefSelect';
+
+const fieldStyle: CSSProperties = { display: 'grid', gap: 4, fontSize: 14 };
+
+/** Lựa chọn lấy từ \`options\` hoặc, nếu chọn entity, từ bản ghi của entity đó (giá trị là id, nhãn là displayField). */
+export default function Select({
+  props,
+  events,
+}: {
+  props: Props;
+  events?: Record<string, string>;
+}) {
+  const { values, setValue } = usePageState();
+  const fire = useFire(events);
+  const [local, setLocal] = useState('');
+  const field = str(props.bindField);
+  const value = field ? str(values[field]) : local;
+  const options = list(props.options);
+  const entity = str(props.entity);
+
+  function change(next: string) {
+    if (field) setValue(field, next);
+    else setLocal(next);
+    fire('onChange', { values: field ? { ...values, [field]: next } : values });
+  }
+
+  return (
+    <label style={fieldStyle}>
+      {str(props.label) && <span>{str(props.label)}</span>}
+      {options.length === 0 && entity ? (
+        <RefSelect entity={entity} value={value} onChange={change} />
+      ) : (
+        <select value={value} onChange={(e) => change(e.target.value)}>
+          <option value="">-- chọn --</option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      )}
+    </label>
+  );
+}
+",
+    "path": "frontend/src/components/Select.tsx",
+  },
+  {
+    "content": "import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { deleteErrorMessage, errorMessage } from '../api/errors';
+import type { ListMeta } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
+import { formatValue } from '../lib/fields';
+import { findEntity, type Row } from '../lib/entities';
+import { useFire } from '../runtime/PageState';
+import { list, num, str, type Props } from '../runtime/props';
+
+const wrapStyle: CSSProperties = { display: 'grid', gap: 8 };
+const tableStyle: CSSProperties = {
+  width: '100%',
+  borderCollapse: 'collapse',
+  fontSize: 14,
+};
+const cellStyle: CSSProperties = {
+  padding: '6px 8px',
+  borderBottom: '1px solid #ddd',
+  textAlign: 'left',
+};
+const headStyle: CSSProperties = {
+  ...cellStyle,
+  cursor: 'pointer',
+  userSelect: 'none',
+};
+const actionsStyle: CSSProperties = { ...cellStyle, display: 'flex', gap: 8 };
+const pagerStyle: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+};
+const errorStyle: CSSProperties = { color: '#b91c1c' };
+
+/** Bảng dữ liệu của một entity: cột chọn từ \`columns\`, phân trang, tìm kiếm, sắp xếp và nút Sửa/Xóa theo \`actions\`. */
+export default function Table({
+  props,
+  events,
+}: {
+  props: Props;
+  events?: Record<string, string>;
+}) {
+  const info = findEntity(str(props.entity));
+  const navigate = useNavigate();
+  const { can } = useAuth();
+  const fire = useFire(events);
+  const pageSize = Math.max(1, Math.round(num(props.pageSize, 10)));
+  const actions = list(props.actions);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [meta, setMeta] = useState<ListMeta>({ page: 1, pageSize, total: 0 });
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    if (!info) return;
+    let cancelled = false;
+    setLoading(true);
+    info.api
+      .list({ page, pageSize, q: q || undefined, sort: sort || undefined })
+      .then((result) => {
+        if (cancelled) return;
+        setRows(result.data);
+        setMeta(result.meta);
+        setError('');
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [info, page, pageSize, q, sort, reloadKey]);
+
+  if (!info)
+    return (
+      <p style={errorStyle}>
+        Table: entity "{str(props.entity)}" không tồn tại
+      </p>
+    );
+  const columns = info.fields.filter((field) =>
+    list(props.columns).includes(field.name),
+  );
+  if (columns.length === 0)
+    return <p style={errorStyle}>Table: chưa chọn cột</p>;
+
+  const canUpdate = actions.includes('edit') && can(info.name, 'update');
+  const canDelete = actions.includes('delete') && can(info.name, 'delete');
+  const totalPages = Math.max(1, Math.ceil(meta.total / meta.pageSize));
+
+  function sortKey(field: { name: string; ref?: { idName: string } }): string {
+    return field.ref?.idName ?? field.name;
+  }
+
+  function toggleSort(key: string) {
+    setPage(1);
+    setSort((current) =>
+      current === \`\${key}:asc\` ? \`\${key}:desc\` : \`\${key}:asc\`,
+    );
+  }
+
+  function sortMark(key: string): string {
+    if (sort === \`\${key}:asc\`) return ' ▲';
+    return sort === \`\${key}:desc\` ? ' ▼' : '';
+  }
+
+  function handleSearch(e: FormEvent) {
+    e.preventDefault();
+    setPage(1);
+    setQ(search.trim());
+  }
+
+  async function handleDelete(row: Row) {
+    if (!info || !window.confirm('Xóa bản ghi này?')) return;
+    try {
+      await info.api.remove(row.id);
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else setReloadKey((key) => key + 1);
+    } catch (e) {
+      setError(deleteErrorMessage(e));
+    }
+  }
+
+  return (
+    <div style={wrapStyle}>
+      <form onSubmit={handleSearch}>
+        <input
+          type="search"
+          placeholder="Tìm kiếm"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />{' '}
+        <button type="submit">Tìm</button>
+      </form>
+      {error && (
+        <p role="alert" style={errorStyle}>
+          {error}
+        </p>
+      )}
+      <table style={tableStyle}>
+        <thead>
+          <tr>
+            {columns.map((field) => (
+              <th
+                key={field.name}
+                style={headStyle}
+                onClick={() => toggleSort(sortKey(field))}
+              >
+                {field.name}
+                {sortMark(sortKey(field))}
+              </th>
+            ))}
+            {(canUpdate || canDelete) && <th style={cellStyle} />}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.id}
+              onClick={() =>
+                fire('onRowClick', { values: row, params: { id: row.id } })
+              }
+            >
+              {columns.map((field) => (
+                <td key={field.name} style={cellStyle}>
+                  {formatValue(row[field.name], field.type)}
+                </td>
+              ))}
+              {(canUpdate || canDelete) && (
+                <td style={actionsStyle} onClick={(e) => e.stopPropagation()}>
+                  {canUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(\`\${info.path}/\${row.id}/edit\`)}
+                    >
+                      Sửa
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(row)}
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
+      {loading && <p>Đang tải...</p>}
+      <div style={pagerStyle}>
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => setPage(page - 1)}
+        >
+          Trước
+        </button>
+        <span>
+          Trang {meta.page} / {totalPages} ({meta.total} bản ghi)
+        </span>
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => setPage(page + 1)}
+        >
+          Sau
+        </button>
+      </div>
+    </div>
+  );
+}
+",
+    "path": "frontend/src/components/Table.tsx",
+  },
+  {
+    "content": "import type { CSSProperties } from 'react';
+import { oneOf, str, type Props } from '../runtime/props';
+
+const SIZES = { sm: 12, md: 16, lg: 24 } as const;
+
+export default function Text({ props }: { props: Props }) {
+  const style: CSSProperties = {
+    fontSize: SIZES[oneOf(props.size, ['sm', 'md', 'lg'] as const, 'md')],
+    fontWeight: props.weight === 'bold' ? 700 : 400,
+  };
+  return <span style={style}>{str(props.content, 'Text')}</span>;
+}
+",
+    "path": "frontend/src/components/Text.tsx",
+  },
+  {
+    "content": "import type { CSSProperties } from 'react';
+
+const style: CSSProperties = {
+  padding: 8,
+  border: '1px dashed #d33',
+  color: '#d33',
+};
+
+/** Giữ chỗ cho component chưa có template, để trang vẫn biên dịch và hiện cảnh báo thay vì vỡ. */
+export default function Unsupported({ type }: { type: string }) {
+  return <div style={style}>Component "{type}" chưa được hỗ trợ</div>;
+}
+",
+    "path": "frontend/src/components/Unsupported.tsx",
+  },
+  {
+    "content": "import type { CSSProperties } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { isReserved } from '../routes';
@@ -2022,9 +3128,11 @@ const entityMenu: MenuItem[] = [
   },
 ];
 
-const pageMenu: MenuItem[] = [
-  { title: 'Sinh viên', route: '/students', requireRole: ['admin', 'user'] },
-].filter((item) => !isReserved(item.route));
+const pageMenu = (
+  [
+    { title: 'Sinh viên', route: '/students', requireRole: ['admin', 'user'] },
+  ] as MenuItem[]
+).filter((item) => !isReserved(item.route));
 
 const menu: MenuItem[] = [...entityMenu, ...pageMenu];
 
@@ -2085,8 +3193,68 @@ export default function AppLayout() {
     "path": "frontend/src/layout/AppLayout.tsx",
   },
   {
+    "content": "import type { ListParams, ListResult } from '../api/types';
+import { studentApi } from '../api/student.api';
+import { studentFields } from '../types/student';
+import type { FieldMeta } from './fields';
+
+export type Row = Record<string, unknown> & { id: string };
+
+/** Bề mặt chung của api từng entity, để component kéo thả dùng được cho entity bất kỳ. */
+export interface EntityApi {
+  list: (params?: ListParams) => Promise<ListResult<Row>>;
+  get: (id: string) => Promise<Row>;
+  create: (input: Record<string, unknown>) => Promise<Row>;
+  update: (id: string, input: Record<string, unknown>) => Promise<Row>;
+  remove: (id: string) => Promise<void>;
+}
+
+export interface EntityInfo {
+  name: string;
+  /** Đường dẫn trang danh sách, ví dụ /students */
+  path: string;
+  displayField: string;
+  fields: FieldMeta[];
+  api: EntityApi;
+}
+
+export const entities: Record<string, EntityInfo> = {
+  Student: {
+    name: 'Student',
+    path: '/students',
+    displayField: 'name',
+    fields: studentFields,
+    api: studentApi as unknown as EntityApi,
+  },
+};
+
+export function findEntity(name: string): EntityInfo | undefined {
+  return entities[name];
+}
+",
+    "path": "frontend/src/lib/entities.ts",
+  },
+  {
     "content": "export type FieldType =
-  'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum';
+  'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum' | 'ref';
+
+/** Bản ghi liên quan rút gọn mà API trả cho field ref: \`customer: { id, label }\` */
+export interface RefLabel {
+  id: string;
+  label: string;
+}
+
+/** Entity đích của field ref; \`idName\` là tên field gửi lên API (vd customerId) */
+export interface RefMeta {
+  name: string;
+  displayField: string;
+  idName: string;
+  pascal: string;
+  camel: string;
+  kebab: string;
+  plural: string;
+  pluralKebab: string;
+}
 
 export interface FieldMeta {
   name: string;
@@ -2095,10 +3263,19 @@ export interface FieldMeta {
   unique: boolean;
   options: string[];
   default?: string | number | boolean;
+  /** Chỉ có khi type = 'ref' */
+  ref?: RefMeta;
 }
 
 /** Giá trị form: checkbox là boolean, còn lại là chuỗi nhập vào */
 export type FormValues = Record<string, string | boolean>;
+
+/** Id của bản ghi liên quan trong một bản ghi trả về từ API */
+function refId(field: FieldMeta, record: Record<string, unknown>): string {
+  const related = record[field.name] as RefLabel | null | undefined;
+  const id = related?.id ?? (field.ref ? record[field.ref.idName] : undefined);
+  return id === undefined || id === null ? '' : String(id);
+}
 
 export function initialValues(
   fields: FieldMeta[],
@@ -2107,7 +3284,9 @@ export function initialValues(
   const values: FormValues = {};
   for (const field of fields) {
     const source = record ? record[field.name] : field.default;
-    if (field.type === 'boolean') values[field.name] = Boolean(source);
+    if (field.type === 'ref')
+      values[field.name] = record ? refId(field, record) : '';
+    else if (field.type === 'boolean') values[field.name] = Boolean(source);
     else if (source === undefined || source === null) values[field.name] = '';
     else
       values[field.name] =
@@ -2125,7 +3304,9 @@ export function validate(
     if (field.type === 'boolean') continue;
     const value = String(values[field.name] ?? '').trim();
     if (value === '') {
-      if (field.required) errors[field.name] = 'Bắt buộc nhập';
+      if (field.required)
+        errors[field.name] =
+          field.type === 'ref' ? 'Bắt buộc chọn' : 'Bắt buộc nhập';
     } else if (field.type === 'number' && Number.isNaN(Number(value))) {
       errors[field.name] = 'Phải là số';
     } else if (field.type === 'enum' && !field.options.includes(value)) {
@@ -2143,15 +3324,36 @@ export function toPayload(
   const payload: Record<string, unknown> = {};
   for (const field of fields) {
     const value = values[field.name];
-    if (field.type === 'boolean') payload[field.name] = Boolean(value);
+    if (field.type === 'ref')
+      payload[field.ref?.idName ?? \`\${field.name}Id\`] =
+        String(value).trim() === '' ? null : value;
+    else if (field.type === 'boolean') payload[field.name] = Boolean(value);
     else if (String(value).trim() === '') payload[field.name] = null;
     else payload[field.name] = field.type === 'number' ? Number(value) : value;
   }
   return payload;
 }
 
+/** Lỗi theo field từ server (\`details.path\`): field ref báo lỗi ở \`<field>Id\`, đưa về đúng ô của field. */
+export function mapFieldErrors(
+  fields: FieldMeta[],
+  serverErrors: Record<string, string>,
+): Record<string, string> {
+  const errors = { ...serverErrors };
+  for (const field of fields) {
+    const idName = field.ref?.idName;
+    if (idName && serverErrors[idName])
+      errors[field.name] = serverErrors[idName];
+  }
+  return errors;
+}
+
 export function formatValue(value: unknown, type: FieldType): string {
   if (value === undefined || value === null || value === '') return '';
+  if (type === 'ref') {
+    const related = value as Partial<RefLabel>;
+    return String(related.label ?? related.id ?? '');
+  }
   if (type === 'boolean') return value ? 'Có' : 'Không';
   if (type === 'date')
     return new Date(String(value)).toLocaleDateString('vi-VN');
@@ -2194,10 +3396,46 @@ export default function PagePlaceholder({ title }: { title: string }) {
     "path": "frontend/src/pages/PagePlaceholder.tsx",
   },
   {
+    "content": "import type { CSSProperties } from 'react';
+import Button from '../components/Button';
+import Table from '../components/Table';
+import { PageStateProvider } from '../runtime/PageState';
+
+const pageStyle: CSSProperties = {
+  display: 'grid',
+  gap: 16,
+  padding: 24,
+  alignContent: 'start',
+};
+
+export default function StudentsPage() {
+  return (
+    <PageStateProvider>
+      <main style={pageStyle}>
+        <Table
+          props={{
+            pageSize: 10,
+            actions: ['edit', 'delete'],
+            entity: 'Student',
+            columns: ['name', 'email', 'age'],
+          }}
+        />
+        <Button
+          props={{ text: 'Thêm', variant: 'primary', disabled: false }}
+          events={{ onClick: 'wf1' }}
+        />
+      </main>
+    </PageStateProvider>
+  );
+}
+",
+    "path": "frontend/src/pages/StudentsPage.tsx",
+  },
+  {
     "content": "import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { studentApi } from '../../api/student.api';
-import { errorMessage } from '../../api/errors';
+import { deleteErrorMessage, errorMessage } from '../../api/errors';
 import { useAuth } from '../../auth/AuthContext';
 import { formatDateTime, formatValue } from '../../lib/fields';
 import type { Student } from '../../types/student';
@@ -2246,7 +3484,7 @@ export default function StudentDetail() {
       await studentApi.remove(record.id);
       navigate('/students');
     } catch (e) {
-      setError(errorMessage(e));
+      setError(deleteErrorMessage(e));
     }
   }
 
@@ -2291,8 +3529,10 @@ export default function StudentDetail() {
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { studentApi } from '../../api/student.api';
 import { parseApiError } from '../../api/errors';
+import RefSelect from '../../components/RefSelect';
 import {
   initialValues,
+  mapFieldErrors,
   toPayload,
   validate,
   type FormValues,
@@ -2365,7 +3605,7 @@ export default function StudentForm() {
       navigate('/students');
     } catch (err) {
       const info = parseApiError(err);
-      setErrors(info.fields);
+      setErrors(mapFieldErrors(studentFields, info.fields));
       setFormError(Object.keys(info.fields).length > 0 ? '' : info.message);
     } finally {
       setSaving(false);
@@ -2431,7 +3671,7 @@ export default function StudentForm() {
     "content": "import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { studentApi } from '../../api/student.api';
-import { errorMessage } from '../../api/errors';
+import { deleteErrorMessage, errorMessage } from '../../api/errors';
 import type { ListMeta } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { formatValue } from '../../lib/fields';
@@ -2534,7 +3774,7 @@ export default function StudentList() {
       if (rows.length === 1 && page > 1) setPage(page - 1);
       else setReloadKey((key) => key + 1);
     } catch (e) {
-      setError(errorMessage(e));
+      setError(deleteErrorMessage(e));
     }
   }
 
@@ -2648,7 +3888,118 @@ export function isReserved(route: string): boolean {
     "path": "frontend/src/routes.ts",
   },
   {
-    "content": "import type { FieldMeta } from '../lib/fields';
+    "content": "import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { useNavigate } from 'react-router-dom';
+import { runWorkflow } from '../workflows';
+
+interface PageState {
+  /** Giá trị các ô Input/Select/Checkbox có \`bindField\` của trang */
+  values: Record<string, unknown>;
+  setValue: (name: string, value: unknown) => void;
+}
+
+const PageContext = createContext<PageState | null>(null);
+
+export function PageStateProvider({ children }: { children?: ReactNode }) {
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const setValue = useCallback(
+    (name: string, value: unknown) =>
+      setValues((all) => ({ ...all, [name]: value })),
+    [],
+  );
+  const state = useMemo(() => ({ values, setValue }), [values, setValue]);
+  return <PageContext.Provider value={state}>{children}</PageContext.Provider>;
+}
+
+export function usePageState(): PageState {
+  const state = useContext(PageContext);
+  if (!state) throw new Error('usePageState phải nằm trong PageStateProvider');
+  return state;
+}
+
+export interface FireOptions {
+  /** Giá trị truyền vào workflow; mặc định là các ô bind của trang */
+  values?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+}
+
+/** Trả về hàm chạy workflow gắn vào sự kiện của component; kết quả cho biết sự kiện có workflow hay không. */
+export function useFire(events?: Record<string, string>) {
+  const navigate = useNavigate();
+  const { values } = usePageState();
+  return useCallback(
+    (event: string, options: FireOptions = {}): boolean => {
+      const id = events?.[event];
+      if (!id) return false;
+      void runWorkflow(id, {
+        values: options.values ?? values,
+        params: options.params,
+        navigate,
+      });
+      return true;
+    },
+    [events, values, navigate],
+  );
+}
+",
+    "path": "frontend/src/runtime/PageState.tsx",
+  },
+  {
+    "content": "/** Props của component đến từ schema nên không có kiểu cố định; các hàm này ép về kiểu cần dùng với giá trị mặc định. */
+export type Props = Record<string, unknown>;
+
+export function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string'
+    ? value
+    : value === undefined || value === null
+      ? fallback
+      : String(value);
+}
+
+export function num(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return value === undefined ||
+    value === null ||
+    value === '' ||
+    Number.isNaN(n)
+    ? fallback
+    : n;
+}
+
+export function bool(value: unknown, fallback = false): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+export function list(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+export function oneOf<T extends string>(
+  value: unknown,
+  options: readonly T[],
+  fallback: T,
+): T {
+  return options.includes(value as T) ? (value as T) : fallback;
+}
+
+export const ALIGN = {
+  start: 'flex-start',
+  center: 'center',
+  end: 'flex-end',
+  stretch: 'stretch',
+} as const;
+",
+    "path": "frontend/src/runtime/props.ts",
+  },
+  {
+    "content": "import type { FieldMeta, RefLabel } from '../lib/fields';
 
 export interface Student {
   id: string;
@@ -2659,7 +4010,7 @@ export interface Student {
   updatedAt: string;
 }
 
-/** Body tạo/sửa: server tự quản lý id, createdAt, updatedAt */
+/** Body tạo/sửa: server tự quản lý id, createdAt, updatedAt; field ref gửi bằng \`<field>Id\` nên bản ghi rút gọn không có trong body */
 export type StudentInput = Omit<Student, 'id' | 'createdAt' | 'updatedAt'>;
 
 export const studentFields: FieldMeta[] = [
@@ -2669,6 +4020,27 @@ export const studentFields: FieldMeta[] = [
 ];
 ",
     "path": "frontend/src/types/student.ts",
+  },
+  {
+    "content": "/** Workflow có trong schema; code chạy workflow sẽ được sinh ở bản sau, hiện chỉ có phần giữ chỗ. */
+export const workflowIds: string[] = ['wf1'];
+
+export interface WorkflowContext {
+  /** Giá trị các ô nhập của trang hoặc dữ liệu form */
+  values: Record<string, unknown>;
+  /** Tham số của sự kiện, ví dụ \`id\` của dòng vừa bấm trong Table */
+  params?: Record<string, unknown>;
+  navigate: (to: string) => void;
+}
+
+export async function runWorkflow(
+  id: string,
+  context: WorkflowContext,
+): Promise<void> {
+  console.warn(\`Workflow "\${id}" chưa được sinh code\`, context.values);
+}
+",
+    "path": "frontend/src/workflows/index.ts",
   },
   {
     "content": "{
@@ -2952,6 +4324,10 @@ export async function list(req: Request, res: Response) {
   );
 }
 
+export async function stats(req: Request, res: Response) {
+  res.json({ data: await service.statsOrder(req.query, currentUser(req)) });
+}
+
 export async function get(req: Request<{ id: string }>, res: Response) {
   res.json({ data: await service.getOrder(req.params.id, currentUser(req)) });
 }
@@ -2985,6 +4361,7 @@ import { orderInputSchema } from './order.schema';
 export const orderRouter = Router();
 
 orderRouter.get('/', authorize('Order', 'read'), controller.list);
+orderRouter.get('/stats', authorize('Order', 'read'), controller.stats);
 orderRouter.get('/:id', authorize('Order', 'read'), controller.get);
 orderRouter.post(
   '/',
@@ -3021,6 +4398,11 @@ export type OrderInput = z.infer<typeof orderInputSchema>;
     "content": "import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
+import {
+  buildFilter,
+  parseStatsQuery,
+  type FilterSpecs,
+} from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import type { OrderInput } from './order.schema';
@@ -3034,6 +4416,19 @@ const SORTABLE = [
   'createdAt',
   'updatedAt',
 ] as const;
+
+/** Field lọc được bằng \`filter[...]\`; field ref lọc theo \`<tên>Id\` như khi sort */
+const FILTERABLE: FilterSpecs = {
+  code: { kind: 'string' },
+  customerId: { kind: 'ref' },
+  total: { kind: 'number' },
+  status: { kind: 'enum', options: ['new', 'paid', 'shipped'] },
+  createdAt: { kind: 'date' },
+  updatedAt: { kind: 'date' },
+};
+
+/** Field kiểu number dùng được cho stats sum/avg/min/max */
+const NUMERIC = ['total'] as const;
 
 const SEARCHABLE = ['code'] as const;
 
@@ -3072,8 +4467,15 @@ async function assertRefsExist(input: OrderInput, user: AuthUser) {
   }
 }
 
+/** Điều kiện chung của danh sách và thống kê: bộ lọc cột, phạm vi chủ sở hữu */
+function scopedWhere(filter: unknown, user: AuthUser): Prisma.OrderWhereInput {
+  return {
+    AND: [buildFilter(filter, FILTERABLE) as Prisma.OrderWhereInput],
+  };
+}
+
 export async function listOrder(
-  { page, pageSize, sort, q }: ListQuery,
+  { page, pageSize, sort, q, filter }: ListQuery,
   user: AuthUser,
 ) {
   const search = (
@@ -3085,7 +4487,9 @@ export async function listOrder(
         }
       : {}
   ) as Prisma.OrderWhereInput;
-  const where: Prisma.OrderWhereInput = { ...search };
+  const where: Prisma.OrderWhereInput = {
+    AND: [search, scopedWhere(filter, user)],
+  };
   const [total, rows] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.findMany({
@@ -3097,6 +4501,27 @@ export async function listOrder(
     }),
   ]);
   return { data: rows.map(present), meta: { page, pageSize, total } };
+}
+
+/** \`count\` đếm bản ghi; sum/avg/min/max cần \`field\` kiểu number. Không có bản ghi: sum là 0, còn lại null */
+export async function statsOrder(
+  query: { metric?: unknown; field?: unknown; filter?: unknown },
+  user: AuthUser,
+) {
+  const { metric, field } = parseStatsQuery(query, NUMERIC);
+  const where = scopedWhere(query.filter, user);
+  if (metric === 'count' || !field) {
+    return { value: await prisma.order.count({ where }) };
+  }
+  const result = (await prisma.order.aggregate({
+    where,
+    [\`_\${metric}\`]: { [field]: true },
+  } as Prisma.OrderAggregateArgs)) as unknown as Record<
+    string,
+    Record<string, number | null>
+  >;
+  const value = result[\`_\${metric}\`][field];
+  return { value: value ?? (metric === 'sum' ? 0 : null) };
 }
 
 export async function getOrder(id: string, user: AuthUser) {
@@ -3214,12 +4639,12 @@ CMD ["sh", "-c", "npx prisma db push && node dist/seed.js && exec node dist/serv
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",
+    "pg": "^8.16.0",
     "@prisma/client": "^7.10.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.0.0",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
-    "pg": "^8.16.0",
     "prisma": "^7.10.0",
     "zod": "^4.0.0"
   },
@@ -3340,6 +4765,8 @@ import { supplierRouter } from './modules/supplier/supplier.routes';
 export function createApp() {
   const app = express();
   app.set('trust proxy', trustProxySetting(env.TRUST_PROXY));
+  // cần cho filter[<field>][gte]=...
+  app.set('query parser', 'extended');
 
   app.use(logger);
 
@@ -3416,6 +4843,145 @@ export function ttlSeconds(value: string): number {
     "path": "backend/src/config/env.ts",
   },
   {
+    "content": "import { HttpError } from '../middleware/errorHandler';
+
+export type FilterKind =
+  'string' | 'number' | 'boolean' | 'date' | 'enum' | 'ref';
+
+export interface FilterSpec {
+  kind: FilterKind;
+  options?: readonly string[];
+}
+
+/** Field được phép lọc của một entity (tên cột Prisma, field ref là \`<tên>Id\`) */
+export type FilterSpecs = Record<string, FilterSpec>;
+
+const OPERATORS = ['gte', 'lte'] as const;
+const RANGE_KINDS: readonly FilterKind[] = ['number', 'date'];
+
+function invalid(path: string, message: string): HttpError {
+  return new HttpError(422, 'VALIDATION_ERROR', 'Tham số lọc không hợp lệ', [
+    { path, message },
+  ]);
+}
+
+function parseScalar(path: string, spec: FilterSpec, value: unknown): unknown {
+  if (typeof value !== 'string' || value === '')
+    throw invalid(path, 'Cần đúng một giá trị không rỗng');
+  switch (spec.kind) {
+    case 'number': {
+      const n = Number(value);
+      if (!Number.isFinite(n)) throw invalid(path, 'Không phải số');
+      return n;
+    }
+    case 'boolean':
+      if (value !== 'true' && value !== 'false')
+        throw invalid(path, 'Chỉ nhận true hoặc false');
+      return value === 'true';
+    case 'date': {
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime()))
+        throw invalid(path, 'Không phải ngày hợp lệ (ISO 8601)');
+      return d;
+    }
+    case 'enum':
+      if (!spec.options?.includes(value))
+        throw invalid(path, \`Giá trị hợp lệ: \${spec.options?.join(', ')}\`);
+      return value;
+    default:
+      return value;
+  }
+}
+
+/**
+ * \`filter[status]=active\`, \`filter[price][gte]=10&filter[price][lte]=50\` thành điều kiện \`where\` của Prisma.
+ * string: chứa; enum/boolean/ref/number/date: bằng; number/date còn có khoảng gte/lte.
+ * Field không có trong schema trả 400, giá trị sai kiểu trả 422.
+ */
+export function buildFilter(
+  raw: unknown,
+  specs: FilterSpecs,
+): Record<string, unknown> {
+  if (raw === undefined) return {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new HttpError(
+      400,
+      'BAD_REQUEST',
+      'filter phải có dạng filter[<field>]=<giá trị>',
+    );
+  }
+  const where: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(raw)) {
+    const spec = Object.hasOwn(specs, field) ? specs[field] : undefined;
+    if (!spec) {
+      throw new HttpError(
+        400,
+        'BAD_REQUEST',
+        \`Không lọc được theo "\${field}", field hợp lệ: \${Object.keys(specs).join(', ')}\`,
+      );
+    }
+    const path = \`filter[\${field}]\`;
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      if (!RANGE_KINDS.includes(spec.kind))
+        throw invalid(path, 'Field này chỉ lọc theo một giá trị');
+      const range: Record<string, unknown> = {};
+      for (const [op, operand] of Object.entries(value)) {
+        if (!(OPERATORS as readonly string[]).includes(op)) {
+          throw new HttpError(
+            400,
+            'BAD_REQUEST',
+            \`Toán tử "\${op}" không hỗ trợ, dùng: \${OPERATORS.join(', ')}\`,
+          );
+        }
+        range[op] = parseScalar(\`\${path}[\${op}]\`, spec, operand);
+      }
+      where[field] = range;
+    } else if (spec.kind === 'string') {
+      if (typeof value !== 'string' || value === '')
+        throw invalid(path, 'Cần đúng một giá trị không rỗng');
+      where[field] = { contains: value, mode: 'insensitive' };
+    } else {
+      where[field] = { equals: parseScalar(path, spec, value) };
+    }
+  }
+  return where;
+}
+
+export const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const;
+export type Metric = (typeof METRICS)[number];
+
+export interface StatsQuery {
+  metric: Metric;
+  field?: string;
+}
+
+/** \`?metric=sum&field=price\`: \`count\` không cần field, các metric còn lại cần field kiểu number */
+export function parseStatsQuery(
+  query: { metric?: unknown; field?: unknown },
+  numericFields: readonly string[],
+): StatsQuery {
+  const { metric, field } = query;
+  if (
+    typeof metric !== 'string' ||
+    !(METRICS as readonly string[]).includes(metric)
+  ) {
+    throw invalid('metric', \`Giá trị hợp lệ: \${METRICS.join(', ')}\`);
+  }
+  if (metric === 'count') return { metric };
+  if (typeof field !== 'string' || !numericFields.includes(field)) {
+    throw invalid(
+      'field',
+      numericFields.length > 0
+        ? \`Cần field kiểu number: \${numericFields.join(', ')}\`
+        : 'Entity không có field kiểu number',
+    );
+  }
+  return { metric: metric as Metric, field };
+}
+",
+    "path": "backend/src/lib/filter.ts",
+  },
+  {
     "content": "import { PrismaPg } from '@prisma/adapter-pg';
 import { env } from '../config/env';
 import { PrismaClient } from '../generated/prisma/client';
@@ -3435,6 +5001,8 @@ export const listQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
   sort: z.string().optional(),
   q: z.string().trim().optional(),
+  /** \`filter[<field>]=...\`, kiểm tra ở lib/filter */
+  filter: z.unknown().optional(),
 });
 
 export type ListQuery = z.infer<typeof listQuerySchema>;
@@ -4057,6 +5625,10 @@ export async function list(req: Request, res: Response) {
   );
 }
 
+export async function stats(req: Request, res: Response) {
+  res.json({ data: await service.statsCategory(req.query, currentUser(req)) });
+}
+
 export async function get(req: Request<{ id: string }>, res: Response) {
   res.json({
     data: await service.getCategory(req.params.id, currentUser(req)),
@@ -4096,6 +5668,7 @@ import { categoryInputSchema } from './category.schema';
 export const categoryRouter = Router();
 
 categoryRouter.get('/', authorize('Category', 'read'), controller.list);
+categoryRouter.get('/stats', authorize('Category', 'read'), controller.stats);
 categoryRouter.get('/:id', authorize('Category', 'read'), controller.get);
 categoryRouter.post(
   '/',
@@ -4133,16 +5706,41 @@ export type CategoryInput = z.infer<typeof categoryInputSchema>;
     "content": "import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
+import {
+  buildFilter,
+  parseStatsQuery,
+  type FilterSpecs,
+} from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import type { CategoryInput } from './category.schema';
 
 const SORTABLE = ['id', 'title', 'createdAt', 'updatedAt'] as const;
 
+/** Field lọc được bằng \`filter[...]\`; field ref lọc theo \`<tên>Id\` như khi sort */
+const FILTERABLE: FilterSpecs = {
+  title: { kind: 'string' },
+  createdAt: { kind: 'date' },
+  updatedAt: { kind: 'date' },
+};
+
+/** Field kiểu number dùng được cho stats sum/avg/min/max */
+const NUMERIC = [] as const;
+
 const SEARCHABLE = ['title'] as const;
 
+/** Điều kiện chung của danh sách và thống kê: bộ lọc cột, phạm vi chủ sở hữu */
+function scopedWhere(
+  filter: unknown,
+  user: AuthUser,
+): Prisma.CategoryWhereInput {
+  return {
+    AND: [buildFilter(filter, FILTERABLE) as Prisma.CategoryWhereInput],
+  };
+}
+
 export async function listCategory(
-  { page, pageSize, sort, q }: ListQuery,
+  { page, pageSize, sort, q, filter }: ListQuery,
   user: AuthUser,
 ) {
   const search = (
@@ -4154,7 +5752,9 @@ export async function listCategory(
         }
       : {}
   ) as Prisma.CategoryWhereInput;
-  const where: Prisma.CategoryWhereInput = { ...search };
+  const where: Prisma.CategoryWhereInput = {
+    AND: [search, scopedWhere(filter, user)],
+  };
   const [total, rows] = await Promise.all([
     prisma.category.count({ where }),
     prisma.category.findMany({
@@ -4165,6 +5765,27 @@ export async function listCategory(
     }),
   ]);
   return { data: rows, meta: { page, pageSize, total } };
+}
+
+/** \`count\` đếm bản ghi; sum/avg/min/max cần \`field\` kiểu number. Không có bản ghi: sum là 0, còn lại null */
+export async function statsCategory(
+  query: { metric?: unknown; field?: unknown; filter?: unknown },
+  user: AuthUser,
+) {
+  const { metric, field } = parseStatsQuery(query, NUMERIC);
+  const where = scopedWhere(query.filter, user);
+  if (metric === 'count' || !field) {
+    return { value: await prisma.category.count({ where }) };
+  }
+  const result = (await prisma.category.aggregate({
+    where,
+    [\`_\${metric}\`]: { [field]: true },
+  } as Prisma.CategoryAggregateArgs)) as unknown as Record<
+    string,
+    Record<string, number | null>
+  >;
+  const value = result[\`_\${metric}\`][field];
+  return { value: value ?? (metric === 'sum' ? 0 : null) };
 }
 
 export async function getCategory(id: string, user: AuthUser) {
@@ -4215,6 +5836,10 @@ export async function list(req: Request, res: Response) {
   );
 }
 
+export async function stats(req: Request, res: Response) {
+  res.json({ data: await service.statsProduct(req.query, currentUser(req)) });
+}
+
 export async function get(req: Request<{ id: string }>, res: Response) {
   res.json({ data: await service.getProduct(req.params.id, currentUser(req)) });
 }
@@ -4252,6 +5877,7 @@ import { productInputSchema } from './product.schema';
 export const productRouter = Router();
 
 productRouter.get('/', authorize('Product', 'read'), controller.list);
+productRouter.get('/stats', authorize('Product', 'read'), controller.stats);
 productRouter.get('/:id', authorize('Product', 'read'), controller.get);
 productRouter.post(
   '/',
@@ -4295,6 +5921,11 @@ export type ProductInput = z.infer<typeof productInputSchema>;
     "content": "import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
+import {
+  buildFilter,
+  parseStatsQuery,
+  type FilterSpecs,
+} from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import type { ProductInput } from './product.schema';
@@ -4313,10 +5944,40 @@ const SORTABLE = [
   'updatedAt',
 ] as const;
 
+/** Field lọc được bằng \`filter[...]\`; field ref lọc theo \`<tên>Id\` như khi sort */
+const FILTERABLE: FilterSpecs = {
+  name: { kind: 'string' },
+  sku: { kind: 'string' },
+  description: { kind: 'string' },
+  price: { kind: 'number' },
+  quantity: { kind: 'number' },
+  category: {
+    kind: 'enum',
+    options: ['Electronics', 'Clothing', 'Food', 'Other'],
+  },
+  inStock: { kind: 'boolean' },
+  releasedAt: { kind: 'date' },
+  createdAt: { kind: 'date' },
+  updatedAt: { kind: 'date' },
+};
+
+/** Field kiểu number dùng được cho stats sum/avg/min/max */
+const NUMERIC = ['price', 'quantity'] as const;
+
 const SEARCHABLE = ['name', 'sku', 'description'] as const;
 
+/** Điều kiện chung của danh sách và thống kê: bộ lọc cột, phạm vi chủ sở hữu */
+function scopedWhere(
+  filter: unknown,
+  user: AuthUser,
+): Prisma.ProductWhereInput {
+  return {
+    AND: [buildFilter(filter, FILTERABLE) as Prisma.ProductWhereInput],
+  };
+}
+
 export async function listProduct(
-  { page, pageSize, sort, q }: ListQuery,
+  { page, pageSize, sort, q, filter }: ListQuery,
   user: AuthUser,
 ) {
   const search = (
@@ -4328,7 +5989,9 @@ export async function listProduct(
         }
       : {}
   ) as Prisma.ProductWhereInput;
-  const where: Prisma.ProductWhereInput = { ...search };
+  const where: Prisma.ProductWhereInput = {
+    AND: [search, scopedWhere(filter, user)],
+  };
   const [total, rows] = await Promise.all([
     prisma.product.count({ where }),
     prisma.product.findMany({
@@ -4339,6 +6002,27 @@ export async function listProduct(
     }),
   ]);
   return { data: rows, meta: { page, pageSize, total } };
+}
+
+/** \`count\` đếm bản ghi; sum/avg/min/max cần \`field\` kiểu number. Không có bản ghi: sum là 0, còn lại null */
+export async function statsProduct(
+  query: { metric?: unknown; field?: unknown; filter?: unknown },
+  user: AuthUser,
+) {
+  const { metric, field } = parseStatsQuery(query, NUMERIC);
+  const where = scopedWhere(query.filter, user);
+  if (metric === 'count' || !field) {
+    return { value: await prisma.product.count({ where }) };
+  }
+  const result = (await prisma.product.aggregate({
+    where,
+    [\`_\${metric}\`]: { [field]: true },
+  } as Prisma.ProductAggregateArgs)) as unknown as Record<
+    string,
+    Record<string, number | null>
+  >;
+  const value = result[\`_\${metric}\`][field];
+  return { value: value ?? (metric === 'sum' ? 0 : null) };
 }
 
 export async function getProduct(id: string, user: AuthUser) {
@@ -4394,6 +6078,10 @@ export async function list(req: Request, res: Response) {
   );
 }
 
+export async function stats(req: Request, res: Response) {
+  res.json({ data: await service.statsSupplier(req.query, currentUser(req)) });
+}
+
 export async function get(req: Request<{ id: string }>, res: Response) {
   res.json({
     data: await service.getSupplier(req.params.id, currentUser(req)),
@@ -4433,6 +6121,7 @@ import { supplierInputSchema } from './supplier.schema';
 export const supplierRouter = Router();
 
 supplierRouter.get('/', authorize('Supplier', 'read'), controller.list);
+supplierRouter.get('/stats', authorize('Supplier', 'read'), controller.stats);
 supplierRouter.get('/:id', authorize('Supplier', 'read'), controller.get);
 supplierRouter.post(
   '/',
@@ -4471,6 +6160,11 @@ export type SupplierInput = z.infer<typeof supplierInputSchema>;
     "content": "import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
+import {
+  buildFilter,
+  parseStatsQuery,
+  type FilterSpecs,
+} from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import { ownerScope } from '../../lib/scope';
@@ -4484,10 +6178,34 @@ const SORTABLE = [
   'updatedAt',
 ] as const;
 
+/** Field lọc được bằng \`filter[...]\`; field ref lọc theo \`<tên>Id\` như khi sort */
+const FILTERABLE: FilterSpecs = {
+  companyName: { kind: 'string' },
+  active: { kind: 'boolean' },
+  createdAt: { kind: 'date' },
+  updatedAt: { kind: 'date' },
+};
+
+/** Field kiểu number dùng được cho stats sum/avg/min/max */
+const NUMERIC = [] as const;
+
 const SEARCHABLE = ['companyName'] as const;
 
+/** Điều kiện chung của danh sách và thống kê: bộ lọc cột, phạm vi chủ sở hữu */
+function scopedWhere(
+  filter: unknown,
+  user: AuthUser,
+): Prisma.SupplierWhereInput {
+  return {
+    AND: [
+      buildFilter(filter, FILTERABLE) as Prisma.SupplierWhereInput,
+      ownerScope(user),
+    ],
+  };
+}
+
 export async function listSupplier(
-  { page, pageSize, sort, q }: ListQuery,
+  { page, pageSize, sort, q, filter }: ListQuery,
   user: AuthUser,
 ) {
   const search = (
@@ -4499,7 +6217,9 @@ export async function listSupplier(
         }
       : {}
   ) as Prisma.SupplierWhereInput;
-  const where: Prisma.SupplierWhereInput = { ...search, ...ownerScope(user) };
+  const where: Prisma.SupplierWhereInput = {
+    AND: [search, scopedWhere(filter, user)],
+  };
   const [total, rows] = await Promise.all([
     prisma.supplier.count({ where }),
     prisma.supplier.findMany({
@@ -4510,6 +6230,27 @@ export async function listSupplier(
     }),
   ]);
   return { data: rows, meta: { page, pageSize, total } };
+}
+
+/** \`count\` đếm bản ghi; sum/avg/min/max cần \`field\` kiểu number. Không có bản ghi: sum là 0, còn lại null */
+export async function statsSupplier(
+  query: { metric?: unknown; field?: unknown; filter?: unknown },
+  user: AuthUser,
+) {
+  const { metric, field } = parseStatsQuery(query, NUMERIC);
+  const where = scopedWhere(query.filter, user);
+  if (metric === 'count' || !field) {
+    return { value: await prisma.supplier.count({ where }) };
+  }
+  const result = (await prisma.supplier.aggregate({
+    where,
+    [\`_\${metric}\`]: { [field]: true },
+  } as Prisma.SupplierAggregateArgs)) as unknown as Record<
+    string,
+    Record<string, number | null>
+  >;
+  const value = result[\`_\${metric}\`][field];
+  return { value: value ?? (metric === 'sum' ? 0 : null) };
 }
 
 export async function getSupplier(id: string, user: AuthUser) {

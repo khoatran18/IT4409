@@ -87,14 +87,22 @@ describe('triển khai UserApp', () => {
       meta: { ...inventorySample.meta, database: 'mysql' },
     };
     const files = await byPath(mysql);
-    expect(files.get('docker-compose.yml')).toContain("'mysqladmin', 'ping'");
+    expect(files.get('docker-compose.yml')).toContain(
+      'mysqladmin ping -h 127.0.0.1',
+    );
     expect(files.get('docker-compose.yml')).toContain(
       'mysql://${DB_USER:-app}',
     );
     expect(files.get('.env.example')).toContain('DB_PORT=3306');
     const prisma = files.get('backend/prisma/schema.prisma')!;
     expect(prisma).toContain('provider = "mysql"');
-    expect(prisma).toMatch(/description String\? @db\.Text/);
+    expect(prisma).toMatch(/description String\? @db\.MediumText/);
+    expect(prisma).toMatch(/sku String @db\.VarChar\(255\) @unique/);
+    const pkg = JSON.parse(files.get('backend/package.json')!);
+    expect(pkg.dependencies['@prisma/adapter-mariadb']).toBeDefined();
+    expect(pkg.dependencies['@prisma/adapter-pg']).toBeUndefined();
+    expect(pkg.dependencies.pg).toBeUndefined();
+    expect(files.get('backend/src/lib/prisma.ts')).toContain('PrismaMariaDb');
   });
 
   it('registry có đủ profile theo meta.database', () => {

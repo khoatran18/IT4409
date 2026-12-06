@@ -384,6 +384,28 @@ describe('Studio API (e2e)', () => {
         expect(JSON.stringify(after.body)).not.toContain('Mat-khau-1');
       });
 
+      it('GET /code liệt kê file sẽ sinh, không chứa secret thật; người ngoài 404', async () => {
+        const res = await http()
+          .get(`${API}/projects/${projectId}/code`)
+          .set(bearer(staffToken))
+          .expect(200);
+        const files = res.body.data as { path: string; content: string }[];
+        expect(files.map((f) => f.path)).toEqual(
+          expect.arrayContaining([
+            'docker-compose.yml',
+            'backend/prisma/schema.prisma',
+            'frontend/src/App.tsx',
+          ]),
+        );
+        const env = files.find((f) => f.path === '.env.example')!.content;
+        expect(env).toContain('admin@example.com');
+        expect(env).not.toContain('owner@shop.test');
+        await http()
+          .get(`${API}/projects/${projectId}/code`)
+          .set(bearer(otherToken))
+          .expect(404);
+      });
+
       it('người không có quyền sửa không sinh được (403/404)', async () => {
         const res = await generate(otherToken, admin);
         expect([403, 404]).toContain(res.status);

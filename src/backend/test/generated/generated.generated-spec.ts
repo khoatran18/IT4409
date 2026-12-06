@@ -18,6 +18,14 @@ import {
   type RunningServer,
   type TempPostgres,
 } from './harness';
+import {
+  adminTokens,
+  call,
+  callAs,
+  createUserToken,
+  login,
+  type Json,
+} from './http';
 
 // Bản inventory cho phép role user và manager tạo Supplier (ownerOnly) để kiểm tra lọc theo chủ sở hữu
 const inventoryWithOwners: ProjectSchema = {
@@ -94,137 +102,83 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
 });
 
 // Nặng (build 2 image, cần mạng): RUN_COMPOSE=1 pnpm --filter backend test:generated
-(hasDocker && process.env.RUN_COMPOSE === '1' ? describe : describe.skip)(
-  'docker compose up toàn bộ UserApp',
-  () => {
-    const dir = () => dirs.school;
-    const project = `cf-gen-${process.pid}-${Date.now() % 100000}`;
-    const env = { COMPOSE_PROJECT_NAME: project };
-    let base: string;
+(hasDocker && process.env.RUN_COMPOSE === '1' ? describe : describe.skip).each([
+  'postgres',
+  'mysql',
+] as const)('docker compose up toàn bộ UserApp (%s)', (database) => {
+  let appDir: string;
+  const dir = () => appDir;
+  const project = `cf-gen-${database}-${process.pid}-${Date.now() % 100000}`;
+  const env = { COMPOSE_PROJECT_NAME: project };
+  let base: string;
 
-    afterAll(() => {
-      try {
-        run(dir(), 'docker', ['compose', 'down', '-v', '--rmi', 'local'], env);
-      } catch {
-        // chưa dựng được hoặc đã gỡ
-      }
+  beforeAll(async () => {
+    appDir = await writeGenerated({
+      ...schoolAdminSample,
+      meta: { ...schoolAdminSample.meta, database },
     });
-
-    it('start.sh dựng 3 container, /api/health và frontend trả lời, stop.sh --purge dọn sạch', async () => {
-      const frontendPort = await freePort();
-      const dbPort = await freePort();
-      const example = readFileSync(`${dir()}/.env.example`, 'utf8')
-        .replace(/^FRONTEND_PORT=.*$/m, `FRONTEND_PORT=${frontendPort}`)
-        .replace(/^DB_PORT=.*$/m, `DB_PORT=${dbPort}`);
-      writeFileSync(`${dir()}/.env`, example);
-      base = `http://127.0.0.1:${frontendPort}`;
-
-      const out = run(dir(), 'bash', ['start.sh'], env);
-      expect(out).toContain(`http://localhost:${frontendPort}`);
-      expect(out).not.toContain(TEST_ADMIN.password);
-
-      const health = await fetch(`${base}/api/health`);
-      expect(health.status).toBe(200);
-      expect(await health.json()).toEqual({ status: 'ok' });
-      const page = await fetch(`${base}/`);
-      expect(page.status).toBe(200);
-      expect(await page.text()).toContain('<div id="root">');
-
-      const post = (token?: string) =>
-        fetch(`${base}/api/students`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({ name: 'An' }),
-        });
-      expect((await post()).status).toBe(401);
-
-      // admin từ ADMIN_EMAIL/ADMIN_PASSWORD được seed khi container khởi động
-      const loggedIn = await fetch(`${base}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(TEST_ADMIN),
-      });
-      expect(loggedIn.status).toBe(200);
-      const { accessToken, user } = (await loggedIn.json()).data;
-      expect(user).toMatchObject({ email: TEST_ADMIN.email, role: 'admin' });
-      expect((await post(accessToken)).status).toBe(201);
-
-      execFileSync('bash', ['stop.sh', '--purge'], {
-        cwd: dir(),
-        env: { ...process.env, ...env },
-        input: 'yes\n',
-      });
-      const left = run(dir(), 'docker', ['compose', 'ps', '-aq'], env);
-      expect(left.trim()).toBe('');
-    });
-  },
-);
-
-type Json = Record<string, any>;
-
-/** Token admin theo base URL; call() tự gắn trừ khi truyền token riêng (null = không gửi token) */
-const adminTokens = new Map<string, string>();
-
-async function call(
-  base: string,
-  method: string,
-  path: string,
-  body?: unknown,
-  raw?: string,
-  token?: string | null,
-) {
-  const bearer = token === undefined ? adminTokens.get(base) : token;
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: {
-      ...(body !== undefined || raw !== undefined
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-    },
-    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
-  const text = await res.text();
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: (text ? JSON.parse(text) : undefined) as Json,
-  };
-}
 
-const callAs =
-  (base: string, token: string | null) =>
-  (method: string, path: string, body?: unknown) =>
-    call(base, method, path, body, undefined, token);
+  afterAll(() => {
+    try {
+      run(dir(), 'docker', ['compose', 'down', '-v', '--rmi', 'local'], env);
+    } catch {
+      // chưa dựng được hoặc đã gỡ
+    }
+    if (appDir) removeDir(appDir);
+  });
 
-async function login(base: string, email: string, password: string) {
-  const res = await call(
-    base,
-    'POST',
-    '/auth/login',
-    { email, password },
-    undefined,
-    null,
-  );
-  return res;
-}
+  it('start.sh dựng 3 container, /api/health và frontend trả lời, stop.sh --purge dọn sạch', async () => {
+    const frontendPort = await freePort();
+    const dbPort = await freePort();
+    const example = readFileSync(`${dir()}/.env.example`, 'utf8')
+      .replace(/^FRONTEND_PORT=.*$/m, `FRONTEND_PORT=${frontendPort}`)
+      .replace(/^DB_PORT=.*$/m, `DB_PORT=${dbPort}`);
+    writeFileSync(`${dir()}/.env`, example);
+    base = `http://127.0.0.1:${frontendPort}`;
 
-/** Admin tạo user rồi đăng nhập, trả về access token */
-async function createUserToken(base: string, email: string, role: string) {
-  const password = 'Passw0rd-user';
-  const created = await call(base, 'POST', '/users', { email, password, role });
-  expect(created.status).toBe(201);
-  const res = await login(base, email, password);
-  expect(res.status).toBe(200);
-  return {
-    id: created.body.data.id as string,
-    token: res.body.data.accessToken as string,
-    password,
-  };
-}
+    const out = run(dir(), 'bash', ['start.sh'], env);
+    expect(out).toContain(`http://localhost:${frontendPort}`);
+    expect(out).not.toContain(TEST_ADMIN.password);
+
+    const health = await fetch(`${base}/api/health`);
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ status: 'ok' });
+    const page = await fetch(`${base}/`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('<div id="root">');
+
+    const post = (token?: string) =>
+      fetch(`${base}/api/students`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ name: 'An' }),
+      });
+    expect((await post()).status).toBe(401);
+
+    // admin từ ADMIN_EMAIL/ADMIN_PASSWORD được seed khi container khởi động
+    const loggedIn = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(TEST_ADMIN),
+    });
+    expect(loggedIn.status).toBe(200);
+    const { accessToken, user } = (await loggedIn.json()).data;
+    expect(user).toMatchObject({ email: TEST_ADMIN.email, role: 'admin' });
+    expect((await post(accessToken)).status).toBe(201);
+
+    execFileSync('bash', ['stop.sh', '--purge'], {
+      cwd: dir(),
+      env: { ...process.env, ...env },
+      input: 'yes\n',
+    });
+    const left = run(dir(), 'docker', ['compose', 'ps', '-aq'], env);
+    expect(left.trim()).toBe('');
+  });
+});
 
 (hasDocker ? describe : describe.skip)('CRUD trên Postgres thật', () => {
   let pg: TempPostgres;
@@ -906,6 +860,17 @@ async function createUserToken(base: string, email: string, role: string) {
         'Của B',
       ]);
 
+      // stats và filter cũng bị giới hạn theo chủ sở hữu
+      const countFor = async (as: typeof asA, query: string) =>
+        (await as('GET', `/suppliers/stats?metric=count${query}`)).body.data
+          .value;
+      expect(await countFor(asA, '')).toBe(1);
+      expect(await countFor(asB, '&filter[active]=true')).toBe(1);
+      expect(await countFor(asB, '&filter[active]=false')).toBe(0);
+      expect(
+        (await asA('GET', '/suppliers?filter[companyName]=của b')).body.data,
+      ).toEqual([]);
+
       for (const [method, body] of [
         ['GET'],
         ['PUT', { companyName: 'Chiếm' }],
@@ -999,6 +964,129 @@ async function createUserToken(base: string, email: string, role: string) {
       });
       expect(missing.status).toBe(422);
       expect(missing.body.error.details[0].path).toBe('customerId');
+    });
+
+    it('bộ lọc cột: string chứa, enum/ref bằng, khoảng số, kết hợp với q và phân trang', async () => {
+      const other = await call(api(), 'POST', '/customers', {
+        name: 'Trần Thị B',
+      });
+      const otherId = other.body.data.id;
+      await call(api(), 'POST', '/orders', {
+        code: 'DH-5',
+        customerId: otherId,
+        total: 500,
+        status: 'paid',
+      });
+      await call(api(), 'POST', '/orders', {
+        code: 'DH-6',
+        customerId: otherId,
+        total: 90,
+        status: 'shipped',
+      });
+      const codes = async (query: string) => {
+        const res = await call(api(), 'GET', `/orders?sort=total:asc&${query}`);
+        expect(res.status).toBe(200);
+        return res.body.data.map((o: Json) => o.code);
+      };
+      expect(await codes('filter[status]=paid')).toEqual(['DH-5']);
+      expect(await codes('filter[code]=h-1')).toEqual(['DH-1']);
+      expect(await codes(`filter[customerId]=${otherId}`)).toEqual([
+        'DH-6',
+        'DH-5',
+      ]);
+      expect(
+        await codes('filter[total][gte]=90&filter[total][lte]=150000'),
+      ).toEqual(['DH-6', 'DH-5', 'DH-1']);
+      expect(await codes('filter[total]=10')).toEqual(['DH-2']);
+      expect(
+        await codes(`filter[customerId]=${otherId}&filter[total][gte]=100`),
+      ).toEqual(['DH-5']);
+      expect(await codes('filter[status]=new&q=dh-2')).toEqual(['DH-2']);
+      expect(await codes('filter[createdAt][gte]=2000-01-01')).toHaveLength(4);
+      expect(await codes('filter[createdAt][gte]=2999-01-01')).toEqual([]);
+      const paged = await call(
+        api(),
+        'GET',
+        '/orders?filter[status]=new&page=2&pageSize=1&sort=total:asc',
+      );
+      expect(paged.body.meta).toEqual({ page: 2, pageSize: 1, total: 2 });
+      expect(paged.body.data.map((o: Json) => o.code)).toEqual(['DH-1']);
+    });
+
+    it('bộ lọc cột: field lạ 400, giá trị sai kiểu 422', async () => {
+      const unknown = await call(api(), 'GET', '/orders?filter[nope]=1');
+      expect(unknown.status).toBe(400);
+      expect(unknown.body.error.code).toBe('BAD_REQUEST');
+      // không lọc được theo tên quan hệ, chỉ theo <tên>Id
+      expect(
+        (await call(api(), 'GET', '/orders?filter[customer]=x')).status,
+      ).toBe(400);
+      for (const query of [
+        'filter[total]=abc',
+        'filter[status]=bogus',
+        'filter[createdAt]=hom-qua',
+        'filter[total][gte]=x',
+        'filter[status][gte]=new',
+        'filter[code]=',
+      ]) {
+        const res = await call(api(), 'GET', `/orders?${query}`);
+        expect([query, res.status]).toEqual([query, 422]);
+        expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      }
+      expect(
+        (await call(api(), 'GET', '/orders?filter[total][eq]=1')).status,
+      ).toBe(400);
+      expect((await call(api(), 'GET', '/orders?filter=oops')).status).toBe(
+        400,
+      );
+    });
+
+    it('stats: count, sum, avg, min, max, có filter', async () => {
+      const value = async (query: string) => {
+        const res = await call(api(), 'GET', `/orders/stats?${query}`);
+        expect(res.status).toBe(200);
+        return res.body.data.value;
+      };
+      expect(await value('metric=count')).toBe(4);
+      expect(await value('metric=sum&field=total')).toBe(150600);
+      expect(await value('metric=avg&field=total')).toBe(37650);
+      expect(await value('metric=min&field=total')).toBe(10);
+      expect(await value('metric=max&field=total')).toBe(150000);
+      expect(await value('metric=count&filter[status]=new')).toBe(2);
+      expect(await value('metric=sum&field=total&filter[status]=new')).toBe(
+        150010,
+      );
+      // không có bản ghi khớp: count và sum là 0, các metric còn lại null
+      expect(
+        await value('metric=count&filter[status]=paid&filter[total]=1'),
+      ).toBe(0);
+      expect(await value('metric=sum&field=total&filter[total]=1')).toBe(0);
+      expect(await value('metric=avg&field=total&filter[total]=1')).toBeNull();
+      expect(await value('metric=max&field=total&filter[total]=1')).toBeNull();
+    });
+
+    it('stats: tham số sai 422, field lọc lạ 400, cần quyền Read', async () => {
+      for (const query of [
+        '',
+        'metric=median',
+        'metric=sum',
+        'metric=sum&field=code',
+        'metric=sum&field=nope',
+      ]) {
+        const res = await call(api(), 'GET', `/orders/stats?${query}`);
+        expect([query, res.status]).toEqual([query, 422]);
+      }
+      expect(
+        (await call(api(), 'GET', '/orders/stats?metric=count&filter[x]=1'))
+          .status,
+      ).toBe(400);
+      expect(
+        (await callAs(api(), null)('GET', '/orders/stats?metric=count')).status,
+      ).toBe(401);
+      // đường dẫn /stats không bị nuốt bởi /:id
+      expect(
+        (await call(api(), 'GET', '/orders/stats?metric=count')).status,
+      ).toBe(200);
     });
 
     it('xóa Customer còn được tham chiếu: 409; xóa hết Order rồi xóa Customer: 204', async () => {

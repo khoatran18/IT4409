@@ -142,6 +142,76 @@ export async function startPostgres(): Promise<TempPostgres> {
   };
 }
 
+export interface TempMysql {
+  port: number;
+  url: (database: string) => string;
+  createDatabase: (name: string) => void;
+  stop: () => void;
+}
+
+/** MySQL tạm, cùng cách dùng với startPostgres; đăng nhập bằng root để `prisma db push` có đủ quyền */
+export async function startMysql(): Promise<TempMysql> {
+  const port = await freePort();
+  const name = `cf-generated-mysql-${process.pid}-${port}`;
+  execFileSync('docker', [
+    'run',
+    '-d',
+    '--rm',
+    '--name',
+    name,
+    '-e',
+    `MYSQL_ROOT_PASSWORD=${PASSWORD}`,
+    '-p',
+    `127.0.0.1:${port}:3306`,
+    'mysql:8',
+  ]);
+  const stop = () => {
+    try {
+      execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
+    } catch {
+      // đã dừng
+    }
+  };
+  const mysql = (sql: string) =>
+    execFileSync(
+      'docker',
+      [
+        'exec',
+        name,
+        'mysql',
+        '-h127.0.0.1',
+        '-uroot',
+        `-p${PASSWORD}`,
+        '-e',
+        sql,
+      ],
+      { stdio: 'ignore' },
+    );
+  try {
+    // server tạm lúc khởi tạo không mở TCP nên -h127.0.0.1 chỉ thành công khi server thật đã lên
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      try {
+        mysql('SELECT 1');
+        break;
+      } catch {
+        if (Date.now() > deadline)
+          throw new Error('MySQL tạm không khởi động được');
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+  } catch (err) {
+    stop();
+    throw err;
+  }
+  return {
+    port,
+    url: (database) => `mysql://root:${PASSWORD}@127.0.0.1:${port}/${database}`,
+    createDatabase: (db) => void mysql(`CREATE DATABASE \`${db}\``),
+    stop,
+  };
+}
+
 export interface RunningServer {
   base: string;
   stop: () => Promise<void>;
