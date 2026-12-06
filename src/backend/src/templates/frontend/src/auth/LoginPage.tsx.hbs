@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { parseApiError } from '../api/errors'
 import { useAuth } from './AuthContext'
 
@@ -44,6 +44,11 @@ export default function LoginPage() {
         <input type="password" placeholder="Mật khẩu" value={password} onChange={(e) => setPassword(e.target.value)} required />
         {error && <span role="alert">{error}</span>}
         <button type="submit">Đăng nhập</button>
+{{#if auth.allowSelfRegister}}
+        <span>
+          Chưa có tài khoản? <Link to="/register">Đăng ký</Link>
+        </span>
+{{/if}}
       </form>
     </main>
   )

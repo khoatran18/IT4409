@@ -4,6 +4,14 @@ export interface ListParams {
   /** Ví dụ `name:asc` */
   sort?: string
   q?: string
+  /** Gửi thành `filter[<field>]=...` hoặc `filter[<field>][gte]=...` */
+  filter?: Record<string, unknown>
+}
+
+export interface StatsParams {
+  metric: 'count' | 'sum' | 'avg' | 'min' | 'max'
+  field?: string
+  filter?: Record<string, unknown>
 }
 
 export interface ListMeta {

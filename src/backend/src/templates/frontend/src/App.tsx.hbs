@@ -4,6 +4,11 @@ import { AuthProvider } from './auth/AuthContext'
 import LoginPage from './auth/LoginPage'
 import ProtectedRoute from './auth/ProtectedRoute'
 import AppLayout from './layout/AppLayout'
+import ChangePasswordPage from './auth/ChangePasswordPage'
+{{#if auth.allowSelfRegister}}
+import RegisterPage from './auth/RegisterPage'
+{{/if}}
+import UsersPage from './auth/UsersPage'
 import PagePlaceholder from './pages/PagePlaceholder'
 import { isReserved } from './routes'
 {{#each pages}}
@@ -32,6 +37,9 @@ export default function App() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+{{#if auth.allowSelfRegister}}
+        <Route path="/register" element={<RegisterPage />} />
+{{/if}}
         <Route
           element={
             <ProtectedRoute>
@@ -89,6 +97,15 @@ export default function App() {
               element={<ProtectedRoute requireRole={page.requireRole}>{page.element}</ProtectedRoute>}
             />
           ))}
+          <Route path="/account/password" element={<ChangePasswordPage />} />
+          <Route
+            path="/users"
+            element={
+              <ProtectedRoute requireRole={['admin']}>
+                <UsersPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="*" element={<PagePlaceholder title="404" />} />
         </Route>
       </Routes>
