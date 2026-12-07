@@ -54,6 +54,7 @@ describe('FE sinh ra từ generator thật', () => {
       'frontend/src/routes.ts',
       'frontend/src/runtime/PageState.tsx',
       'frontend/src/runtime/props.ts',
+      'frontend/src/styles.css',
       'frontend/src/types/student.ts',
       'frontend/src/workflows/conditions.ts',
       'frontend/src/workflows/index.ts',

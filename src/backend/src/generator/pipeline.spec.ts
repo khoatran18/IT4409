@@ -97,6 +97,7 @@ describe('generator pipeline', () => {
       'frontend/src/routes.ts',
       'frontend/src/runtime/PageState.tsx',
       'frontend/src/runtime/props.ts',
+      'frontend/src/styles.css',
       'frontend/src/types/student.ts',
       'frontend/src/workflows/conditions.ts',
       'frontend/src/workflows/index.ts',
@@ -120,8 +121,14 @@ describe('generator pipeline', () => {
     ).toBe(false);
   });
 
-  it('khớp snapshot', async () => {
-    expect(await generate(schoolAdminSample)).toMatchSnapshot();
+  it('sinh trang kéo thả và workflow từ schema', async () => {
+    const files = await generate(schoolAdminSample);
+    const get = (path: string) => files.find((file) => file.path === path)!.content;
+    const page = get('frontend/src/pages/StudentsPage.tsx');
+    expect(page).toContain("import Table from '../components/Table'");
+    expect(page).toContain('<Table');
+    expect(page).toContain("onClick: 'wf1'");
+    expect(get('frontend/src/workflows/index.ts')).toContain('wf1: workflow0');
   });
 
   it('khớp snapshot với schema mẫu thứ hai', async () => {

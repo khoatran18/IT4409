@@ -85,10 +85,26 @@ register({
   props: {
     direction: { type: 'enum', options: ['column', 'row'], default: 'column' },
     gap: { type: 'number', default: 16 },
+    align: { type: 'enum', options: ['start', 'center', 'end', 'stretch'], default: 'stretch' },
+    wrap: { type: 'boolean', default: false },
   },
   events: [],
   container: true,
   template: 'src/components/Container.tsx.hbs',
+})
+
+register({
+  type: 'Grid',
+  label: 'Grid',
+  category: 'Layout',
+  props: {
+    columns: { type: 'number', default: 2, min: 1, max: 4 },
+    gap: { type: 'number', default: 16 },
+    align: { type: 'enum', options: ['start', 'center', 'end', 'stretch'], default: 'stretch' },
+  },
+  events: [],
+  container: true,
+  template: 'src/components/Grid.tsx.hbs',
 })
 
 register({
@@ -112,6 +128,7 @@ register({
     columns: { type: 'fieldList', required: true },
     pageSize: { type: 'number', default: 10 },
     actions: { type: 'stringList', choices: ['edit', 'delete'], default: ['edit', 'delete'] },
+    filterFields: { type: 'fieldList', includeSystem: true },
   },
   events: ['onRowClick'],
   template: 'src/components/Table.tsx.hbs',
@@ -128,4 +145,20 @@ register({
   },
   events: ['onSubmit'],
   template: 'src/components/Form.tsx.hbs',
+})
+
+register({
+  type: 'Stat',
+  label: 'Stat',
+  category: 'Data',
+  props: {
+    entity: { type: 'entityRef', required: true },
+    metric: { type: 'enum', options: ['count', 'sum', 'avg', 'min', 'max'], default: 'count' },
+    field: { type: 'field', numeric: true },
+    label: { type: 'string' },
+    filterField: { type: 'field', includeSystem: true },
+    filterValue: { type: 'string' },
+  },
+  events: [],
+  template: 'src/components/Stat.tsx.hbs',
 })

@@ -56,6 +56,10 @@
   display: flex;
 }
 
+.rp-grid {
+  display: grid;
+}
+
 .rp-card {
   display: grid;
   gap: 12px;
@@ -161,4 +165,45 @@
   background: var(--text-h);
   color: var(--bg);
   font-size: 14px;
+}
+
+.rp-toast-error {
+  background: var(--danger);
+  color: #fff;
+}
+
+.rp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.rp-filter {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.rp-range {
+  display: flex;
+  gap: 4px;
+}
+
+.rp-stat {
+  min-width: 160px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.rp-stat-label {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.rp-stat-value {
+  font-size: 28px;
+  font-weight: 600;
 }

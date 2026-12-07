@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { MessageProvider } from '../runtime/PageState'
 import { isReserved } from '../routes'
 
 interface MenuItem {
@@ -42,6 +43,7 @@ export default function AppLayout() {
   })
 
   return (
+    <MessageProvider>
     <div style={shellStyle}>
       <nav style={sidebarStyle}>
         <strong>{{project.name}}</strong>
@@ -61,5 +63,6 @@ export default function AppLayout() {
         <Outlet />
       </div>
     </div>
+    </MessageProvider>
   )
 }

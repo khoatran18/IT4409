@@ -1,4 +1,4 @@
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { buildContext, hasUnrenderedHandlebars, listTemplates, render, root } from './render-helper';
 
 describe('template FE khung dự án', () => {
@@ -48,6 +48,7 @@ describe('template FE khung dự án', () => {
         'src/routes.ts.hbs',
         'src/runtime/PageState.tsx.hbs',
         'src/runtime/props.ts.hbs',
+        'src/styles.css.hbs',
         'src/workflows/conditions.ts.hbs',
         'src/workflows/index.ts.hbs',
         'src/workflows/types.ts.hbs',

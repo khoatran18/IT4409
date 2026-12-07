@@ -1,75 +1,38 @@
-# React + TypeScript + Vite
+# Studio Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Giao diện của CodeFlow Studio, xây dựng bằng React, TypeScript và Vite. Studio cho phép chọn project, thiết kế trang bằng component, cấu hình workflow và xem preview.
 
-Currently, two official plugins are available:
+## Chạy local
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Chạy từ thư mục gốc repo. Backend cần chạy để các màn hình gọi được API; xem README gốc để dựng các dịch vụ.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+pnpm --filter frontend dev
+pnpm --filter frontend build
+pnpm --filter frontend test
+pnpm --filter frontend lint
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+## Cấu trúc mã nguồn
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Thư mục | Vai trò |
+|---|---|
+| `src/app` | Router và layout ngoài của Studio |
+| `src/core/registry` | Định nghĩa component và workflow node cho editor |
+| `src/core/schema-store` | Store Project Schema và các thao tác cập nhật schema |
+| `src/core/renderer` | Preview component, dữ liệu mẫu và mô phỏng workflow |
+| `src/features/auth` | Đăng nhập và đăng ký Studio |
+| `src/features/projects` | Danh sách và chọn project |
+| `src/features/design` | Canvas, pages, Properties và preview |
+| `src/features/workflow` | Workflow editor dùng React Flow |
+| `src/shared` | API client, token, lỗi và UI dùng chung |
+## Thêm component
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+1. Khai báo component và props trong `src/core/registry/components.ts`.
+2. Viết renderer preview trong `src/core/renderer/components.tsx` và đăng ký bằng `registerRenderer`.
+3. Nếu prop cần control mới, cập nhật `src/features/design/properties/PropControl.tsx` và các lựa chọn field liên quan.
+4. Để component xuất hiện trong UserApp sinh ra, thêm template dưới `src/backend/src/templates/frontend/src/components` và khai báo nó trong backend component registry.
 
-```
+## Kiểm tra thay đổi
+
+Sau khi sửa, có thể chạy các lệnh `build`, `test` và `lint` ở trên từ thư mục gốc repo. Test frontend chạy bằng Vitest trong jsdom; thao tác kéo thả và luồng dùng thật vẫn cần kiểm tra trên trình duyệt.

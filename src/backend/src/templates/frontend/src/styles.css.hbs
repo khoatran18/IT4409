@@ -1,0 +1,96 @@
+/* Shared baseline for generated apps; component layout remains inline. */
+:root {
+  --accent: #2563eb;
+  --border: #d9dde3;
+  --muted: #5b6472;
+  --danger: #b91c1c;
+  font: 15px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  color: #1f2530;
+}
+
+body {
+  margin: 0;
+  background: #f6f7f9;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+nav a.active {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+h1,
+h2,
+h3 {
+  margin-top: 0;
+}
+button {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button[type='submit'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+button[type='submit']:hover:not(:disabled) {
+  color: #fff;
+  opacity: 0.9;
+}
+
+input,
+select,
+textarea {
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-color: var(--accent);
+}
+
+input[type='checkbox'] {
+  padding: 0;
+}
+table {
+  background: #fff;
+}
+
+tbody tr:hover {
+  background: #f1f5fb;
+}
+
+[role='alert'] {
+  color: var(--danger);
+}
