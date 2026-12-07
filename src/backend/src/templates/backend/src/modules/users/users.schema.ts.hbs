@@ -1,0 +1,16 @@
+import { z } from 'zod';
+import { emailSchema, passwordSchema } from '../auth/auth.schema';
+
+export const createUserSchema = z.object({
+  email: emailSchema,
+  password: passwordSchema,
+  role: z.string().min(1),
+});
+
+export const setRoleSchema = z.object({
+  role: z.string().min(1),
+});
+
+export const setStatusSchema = z.object({
+  active: z.boolean(),
+});

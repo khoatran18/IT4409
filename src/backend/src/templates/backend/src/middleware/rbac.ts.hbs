@@ -1,0 +1,19 @@
+import type { NextFunction, Request, Response } from 'express';
+import { can, type Action } from '../modules/auth/permissions';
+import { currentUser } from './auth';
+import { HttpError } from './errorHandler';
+
+const forbidden = () => new HttpError(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này');
+
+/** Cho qua nếu role của user có quyền `action` trên `entity` theo ma trận quyền; admin luôn được */
+export function authorize(entity: string, action: Action) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!can(currentUser(req).role, entity, action)) throw forbidden();
+    next();
+  };
+}
+
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  if (currentUser(req).role !== 'admin') throw forbidden();
+  next();
+}

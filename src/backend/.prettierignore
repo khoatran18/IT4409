@@ -1,2 +1,5 @@
 src/generated
 dist
+
+# File .hbs là template, không phải mã nguồn để format
+src/templates

@@ -1,0 +1,45 @@
+import { Router, type Request, type Response } from 'express';
+import { authenticate, currentUser } from '../../middleware/auth';
+import { env } from '../../config/env';
+import { rateLimit } from '../../middleware/rateLimit';
+import { validateBody } from '../../middleware/validate';
+import * as schema from './auth.schema';
+import * as service from './auth.service';
+
+export const authRouter = Router();
+
+// Đăng nhập, đăng ký, làm mới token dùng giới hạn chặt hơn giới hạn chung
+const strictLimit = rateLimit(env.LOGIN_RATE_LIMIT_PER_MIN);
+
+authRouter.post('/login', strictLimit, validateBody(schema.loginSchema), async (req: Request, res: Response) => {
+  res.json({ data: await service.login(req.body.email, req.body.password) });
+});
+{{#if auth.allowSelfRegister}}
+
+authRouter.post('/register', strictLimit, validateBody(schema.registerSchema), async (req: Request, res: Response) => {
+  res.status(201).json({ data: await service.register(req.body.email, req.body.password) });
+});
+{{/if}}
+
+authRouter.post('/refresh', strictLimit, validateBody(schema.refreshSchema), async (req: Request, res: Response) => {
+  res.json({ data: await service.refresh(req.body.refreshToken) });
+});
+
+authRouter.post('/logout', authenticate, validateBody(schema.logoutSchema), async (req: Request, res: Response) => {
+  await service.logout(currentUser(req).id, req.body.refreshToken);
+  res.status(204).end();
+});
+
+authRouter.get('/me', authenticate, (req: Request, res: Response) => {
+  res.json({ data: currentUser(req) });
+});
+
+authRouter.post(
+  '/change-password',
+  authenticate,
+  validateBody(schema.changePasswordSchema),
+  async (req: Request, res: Response) => {
+    await service.changePassword(currentUser(req).id, req.body.currentPassword, req.body.newPassword);
+    res.status(204).end();
+  },
+);

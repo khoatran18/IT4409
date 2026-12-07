@@ -1,35 +1,55 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import ts from 'typescript';
 import {
   createEmptyProject,
+  inventorySample,
   schoolAdminSample,
+  shopSample,
 } from '@codeflow/schema';
 import { generate } from './pipeline';
 import { buildContext } from './steps/build-context';
 import { nameForms, normalize } from './steps/normalize';
-import { SchemaValidationError } from './types';
+import { PLACEHOLDER_DEPLOY, SchemaValidationError } from './types';
 
 describe('generator pipeline', () => {
   it('sinh đúng bộ file từ schema mẫu', async () => {
     const files = await generate(schoolAdminSample);
     expect(files.map((f) => f.path)).toEqual([
+      '.env.example',
+      '.gitignore',
+      'README.md',
+      'backend/.dockerignore',
       'backend/.env.example',
+      'backend/Dockerfile',
       'backend/package.json',
       'backend/prisma.config.ts',
       'backend/prisma/schema.prisma',
       'backend/src/app.ts',
       'backend/src/config/env.ts',
+      'backend/src/lib/filter.ts',
       'backend/src/lib/prisma.ts',
       'backend/src/lib/query.ts',
+      'backend/src/lib/scope.ts',
+      'backend/src/middleware/auth.ts',
       'backend/src/middleware/errorHandler.ts',
       'backend/src/middleware/logger.ts',
       'backend/src/middleware/rateLimit.ts',
+      'backend/src/middleware/rbac.ts',
       'backend/src/middleware/validate.ts',
+      'backend/src/modules/auth/auth.routes.ts',
+      'backend/src/modules/auth/auth.schema.ts',
+      'backend/src/modules/auth/auth.service.ts',
+      'backend/src/modules/auth/permissions.ts',
       'backend/src/modules/student/student.controller.ts',
       'backend/src/modules/student/student.routes.ts',
       'backend/src/modules/student/student.schema.ts',
       'backend/src/modules/student/student.service.ts',
+      'backend/src/modules/users/users.routes.ts',
+      'backend/src/modules/users/users.schema.ts',
+      'backend/src/modules/users/users.service.ts',
+      'backend/src/seed.ts',
       'backend/src/server.ts',
       'backend/tsconfig.json',
       'docker-compose.yml',
@@ -44,8 +64,10 @@ describe('generator pipeline', () => {
       'frontend/src/api/student.api.ts',
       'frontend/src/api/types.ts',
       'frontend/src/auth/AuthContext.tsx',
+      'frontend/src/auth/ChangePasswordPage.tsx',
       'frontend/src/auth/LoginPage.tsx',
       'frontend/src/auth/ProtectedRoute.tsx',
+      'frontend/src/auth/UsersPage.tsx',
       ...[
         'Button',
         'Card',
@@ -57,6 +79,7 @@ describe('generator pipeline', () => {
         'Input',
         'RefSelect',
         'Select',
+        'Stat',
         'Table',
         'Text',
         'Unsupported',
@@ -64,6 +87,7 @@ describe('generator pipeline', () => {
       'frontend/src/layout/AppLayout.tsx',
       'frontend/src/lib/entities.ts',
       'frontend/src/lib/fields.ts',
+      'frontend/src/lib/filters.ts',
       'frontend/src/main.tsx',
       'frontend/src/pages/PagePlaceholder.tsx',
       'frontend/src/pages/StudentsPage.tsx',
@@ -73,10 +97,19 @@ describe('generator pipeline', () => {
       'frontend/src/routes.ts',
       'frontend/src/runtime/PageState.tsx',
       'frontend/src/runtime/props.ts',
+      'frontend/src/styles.css',
       'frontend/src/types/student.ts',
+      'frontend/src/workflows/conditions.ts',
       'frontend/src/workflows/index.ts',
+      'frontend/src/workflows/types.ts',
       'frontend/tsconfig.json',
       'frontend/vite.config.ts',
+      'start.bat',
+      'start.ps1',
+      'start.sh',
+      'stop.bat',
+      'stop.ps1',
+      'stop.sh',
     ]);
   });
 
@@ -95,7 +128,51 @@ describe('generator pipeline', () => {
     expect(page).toContain("import Table from '../components/Table'");
     expect(page).toContain('<Table');
     expect(page).toContain("onClick: 'wf1'");
-    expect(get('frontend/src/workflows/index.ts')).toContain("'wf1'");
+    expect(get('frontend/src/workflows/index.ts')).toContain('wf1: workflow0');
+  });
+
+  it('khớp snapshot với schema mẫu thứ hai', async () => {
+    const files = await generate(inventorySample);
+    expect(
+      files.filter((f) => f.path.startsWith('backend/')),
+    ).toMatchSnapshot();
+  });
+
+  it('khớp snapshot với schema có quan hệ ref', async () => {
+    const files = await generate(shopSample);
+    expect(
+      files.filter(
+        (f) =>
+          f.path === 'backend/prisma/schema.prisma' ||
+          f.path.startsWith('backend/src/modules/order/'),
+      ),
+    ).toMatchSnapshot();
+  });
+
+  it('prisma có khóa ngoại Restrict, quan hệ ngược, index và ownerId bắt buộc', async () => {
+    const files = await generate({
+      ...shopSample,
+      entities: shopSample.entities.map((e) => ({
+        ...e,
+        ownerOnly: e.name === 'Order',
+      })),
+    });
+    const prisma = files.find(
+      (f) => f.path === 'backend/prisma/schema.prisma',
+    )!.content;
+    expect(prisma).toContain('customerId String\n');
+    expect(prisma).toContain('onDelete: Restrict');
+    expect(prisma).toContain(
+      'orderByCustomer Order[] @relation("Order_customer")',
+    );
+    expect(prisma).toContain('@@index([customerId])');
+    expect(prisma).toContain('ownerId   String\n');
+    expect(prisma).toContain('owner     User');
+    expect(prisma).toContain('ownedOrder Order[]');
+    const service = files.find(
+      (f) => f.path === 'backend/src/modules/order/order.service.ts',
+    )!.content;
+    expect(service).toContain('ownerScope');
   });
 
   it('xác định: cùng input cho cùng output', async () => {
@@ -155,6 +232,36 @@ describe('generator pipeline', () => {
     ]);
   });
 
+  it('tên và title người dùng nhập không phá cú pháp file sinh ra', async () => {
+    const hostile = structuredClone(inventorySample);
+    hostile.meta.name = 'Kho "A" <b>&</b> `x` ${y}';
+    hostile.pages[0].title = 'Hàng "mới" <script>alert(1)</script> {x}';
+    hostile.entities[0].fields[5].options = ['A"B', "C'D", 'E`F${G}', 'Other'];
+    const files = await generate(hostile);
+    const get = (path: string) => files.find((f) => f.path === path)!.content;
+
+    expect(JSON.parse(get('backend/package.json')).name).toBe(
+      'kho-a-b-b-x-y-backend',
+    );
+    expect(get('backend/src/server.ts')).toContain('${y}');
+    expect(get('backend/src/modules/product/product.schema.ts')).toContain(
+      '${G}',
+    );
+    for (const file of files.filter((f) => /\.tsx?$/.test(f.path))) {
+      const { diagnostics } = ts.transpileModule(file.content, {
+        fileName: file.path,
+        reportDiagnostics: true,
+        compilerOptions: { jsx: ts.JsxEmit.Preserve },
+      });
+      expect({ path: file.path, diagnostics }).toEqual({
+        path: file.path,
+        diagnostics: [],
+      });
+    }
+    expect(get('frontend/index.html')).not.toContain('<b>');
+    expect(get('frontend/src/App.tsx')).not.toContain('<script>');
+  });
+
   it('format bằng Prettier nhưng giữ nguyên file không có parser', async () => {
     const files = await generate(schoolAdminSample);
     const get = (path: string) => files.find((f) => f.path === path)!.content;
@@ -196,7 +303,7 @@ describe('generator pipeline', () => {
         '{{#if auth.allowSelfRegister}}x{{/if}}\n',
       );
 
-      const files = await generate(schoolAdminSample, dir);
+      const files = await generate(schoolAdminSample, { templatesDir: dir });
       expect(files).toEqual([
         { path: 'frontend/raw/{{keep}}.txt', content: 'giữ {{nguyên}}' },
         { path: 'frontend/src/api/student.api.ts', content: 'students;\n' },
@@ -220,11 +327,49 @@ describe('normalize / buildContext', () => {
 
   it('thêm admin và user vào roles', () => {
     const { schema } = normalize({ ...schoolAdminSample, roles: ['staff'] });
-    expect(schema.roles).toEqual(['admin', 'user', 'staff']);
+    expect(schema.roles).toEqual(['admin', 'staff', 'user']);
+  });
+
+  it('sắp role theo thứ bậc: admin đầu, user cuối, role tùy chọn ở giữa', () => {
+    const { schema } = normalize({
+      ...schoolAdminSample,
+      roles: ['user', 'staff', 'admin', 'manager', 'staff'],
+    });
+    expect(schema.roles).toEqual(['admin', 'staff', 'manager', 'user']);
+  });
+
+  it('điền quyền mặc định cho entity chưa khai báo, giữ nguyên phần đã khai báo', () => {
+    const { schema } = normalize({
+      ...inventorySample,
+      permissions: { Supplier: { manager: 'R' } },
+    });
+    expect(schema.permissions).toEqual({
+      Product: { admin: 'CRUD', user: 'R' },
+      Category: { admin: 'CRUD', user: 'R' },
+      Supplier: { admin: 'CRUD', manager: 'R' },
+    });
+  });
+
+  it('điền props mặc định của component mà không ghi đè giá trị đã đặt', () => {
+    const { schema } = normalize(inventorySample);
+    const [heading, table, button] = schema.pages[0].components;
+    expect(heading.props).toEqual({ text: 'Kho hàng', level: 2 });
+    expect(table.props).toMatchObject({
+      pageSize: 10,
+      actions: ['edit', 'delete'],
+    });
+    expect(button.props).toEqual({
+      text: 'Thêm sản phẩm',
+      variant: 'primary',
+      disabled: false,
+    });
+    expect(inventorySample.pages[0].components[1].props).not.toHaveProperty(
+      'pageSize',
+    );
   });
 
   it('buildContext trả đúng TemplateContext', () => {
-    const ctx = buildContext(normalize(schoolAdminSample));
+    const ctx = buildContext(normalize(schoolAdminSample), PLACEHOLDER_DEPLOY);
     expect(ctx.project).toEqual({
       name: 'school-admin',
       kebabName: 'school-admin',

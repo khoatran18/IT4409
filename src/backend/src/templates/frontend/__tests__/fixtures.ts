@@ -1,9 +1,5 @@
-import { projectSchema, shopSample, type ComponentNode, type ProjectSchema } from '@codeflow/schema';
-import { buildContext } from '../../../generator/steps/build-context';
-import { formatFiles } from '../../../generator/steps/format';
-import { normalize } from '../../../generator/steps/normalize';
-import { pack } from '../../../generator/steps/pack';
-import { render } from '../../../generator/steps/render';
+import { shopSample, type ComponentNode, type ProjectSchema } from '@codeflow/schema';
+import { generate } from '../../../generator/pipeline';
 import type { GeneratedFile } from '../../../generator/types';
 
 const node = (
@@ -50,12 +46,14 @@ export const kitchenSinkSample: ProjectSchema = {
             children: [
               node('c10', 'Card', { title: 'Đơn hàng' }, {
                 children: [
-                  node('c11', 'Table', { entity: 'Order', columns: ['code', 'customer', 'total', 'status'], pageSize: 5, actions: ['edit', 'delete'] }, { events: { onRowClick: 'wf1' } }),
+                  node('c11', 'Table', { entity: 'Order', columns: ['code', 'customer', 'total', 'status'], pageSize: 5, actions: ['edit', 'delete'], filterFields: ['code', 'customer', 'total', 'status', 'createdAt'] }, { events: { onRowClick: 'wf1' } }),
                 ],
               }),
               node('c12', 'Card', { title: 'Thêm đơn' }, {
                 children: [node('c13', 'Form', { entity: 'Order', mode: 'create', submitText: 'Tạo' }, { events: { onSubmit: 'wf1' } })],
               }),
+              node('c15', 'Stat', { entity: 'Order', metric: 'count', label: 'Số đơn' }),
+              node('c16', 'Stat', { entity: 'Order', metric: 'sum', field: 'total', label: 'Doanh thu', filterField: 'status', filterValue: 'paid' }),
               node('c14', 'Table', { entity: 'Customer', columns: ['name', 'email'] }),
             ],
           },
@@ -96,11 +94,7 @@ export const kitchenSinkSample: ProjectSchema = {
   ],
 };
 
-/**
- * Sinh file theo đúng các bước của pipeline nhưng bỏ bước validate: `COMPONENT_REGISTRY` của validator
- * (thuộc phần backend) chưa biết component `Grid`, nên generate() từ chối schema có Grid.
- */
+/** Sinh file qua pipeline thật (có validate) */
 export async function generateWithoutValidation(schema: ProjectSchema): Promise<GeneratedFile[]> {
-  const context = buildContext(normalize(projectSchema.parse(schema)));
-  return pack(await formatFiles(render(context)));
+  return generate(schema);
 }

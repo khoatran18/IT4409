@@ -13,6 +13,8 @@ import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { GenerateModule } from './modules/generate/generate.module';
+import { WorkspacesModule } from './modules/workspaces/workspaces.module';
+import { GrantsModule } from './modules/grants/grants.module';
 
 @Module({
   imports: [
@@ -23,6 +25,8 @@ import { GenerateModule } from './modules/generate/generate.module';
     AuthModule,
     ProjectsModule,
     GenerateModule,
+    WorkspacesModule,
+    GrantsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

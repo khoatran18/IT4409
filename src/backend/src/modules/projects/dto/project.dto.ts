@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsInt,
+  IsUUID,
   IsNotEmpty,
   IsObject,
   IsOptional,
@@ -15,6 +16,10 @@ export class CreateProjectDto {
   @IsNotEmpty({ message: 'Tên project không được để trống' })
   @MaxLength(100)
   name: string;
+
+  @IsOptional()
+  @IsUUID()
+  workspaceId?: string;
 }
 
 export class UpdateProjectDto {
@@ -39,4 +44,8 @@ export class ListProjectsQuery {
   @Min(1)
   @Max(100)
   pageSize: number = 10;
+
+  @IsOptional()
+  @IsUUID()
+  workspaceId?: string;
 }

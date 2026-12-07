@@ -28,10 +28,21 @@ export const COMPONENT_REGISTRY: Record<string, ComponentRule> = {
     entityProps: ['entity'],
     defaults: { pageSize: 10, actions: ['edit', 'delete'] },
   },
+  Stat: {
+    required: ['entity'],
+    entityProps: ['entity'],
+    defaults: { metric: 'count' },
+  },
   Card: {},
-  Container: { defaults: { direction: 'column', gap: 16 } },
+  Container: {
+    defaults: { direction: 'column', gap: 16, align: 'stretch', wrap: false },
+  },
+  Grid: { defaults: { columns: 2, gap: 16, align: 'stretch' } },
   Modal: {},
 };
+
+/** Phép thống kê của `Stat`, khớp `metric` của API `/stats` */
+export const STAT_METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const;
 
 /** Cột có sẵn ở mọi entity ngoài field người dùng khai báo */
 export const SYSTEM_FIELDS = ['id', 'createdAt', 'updatedAt'] as const;
@@ -42,6 +53,7 @@ export const RESERVED_FIELD_NAMES = [
   'createdAt',
   'updatedAt',
   'ownerId',
+  'owner',
 ] as const;
 
 /** Tên entity sẽ trùng với bảng/model UserApp tự sinh (auth, tuần 4) */
