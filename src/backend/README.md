@@ -25,7 +25,7 @@ Middleware theo thứ tự: logger, rate limit (Redis), JWT, role. Lỗi theo `d
 
 1. Khai báo ở `src/frontend/src/core/registry/components.ts` (props, events, template).
 2. Thêm một dòng vào `COMPONENT_REGISTRY` ở `src/schema-validator/component-registry.ts` (prop bắt buộc, default).
-3. Viết template `src/templates/frontend/src/components/<Tên>.tsx.hbs` và thêm tên vào `FRONTEND_COMPONENTS` ở `src/generator/helpers/jsx.ts`.
+3. Viết template `src/templates/frontend/src/components/<Tên>.tsx.hbs` và thêm tên vào `FRONTEND_COMPONENTS` ở `src/generator/helpers/jsx.ts` (thiếu bước này, component sinh ra `Unsupported`). Trong template `.tsx.hbs`, viết `style={ { … } }` (có khoảng trắng) hoặc khai báo hằng ngoài JSX, vì `{{` là cú pháp Handlebars.
 4. Thêm renderer cho preview (`registerRenderer`) ở `src/frontend/src/core/renderer`.
 
 ## Migration
@@ -46,3 +46,7 @@ pnpm --filter backend prisma:deploy      # áp migration
 | `RUN_COMPOSE=1 pnpm --filter backend test:generated:compose` | docker, mạng, vài phút |
 
 Cập nhật snapshot của generator sau khi sửa template: `pnpm --filter backend test src/generator -u`, rồi xem lại diff.
+
+## Workflow trong app sinh ra
+
+`src/generator/helpers/workflow.ts` biên dịch đồ thị workflow thành code. File `src/templates/frontend/src/workflows/runtime.ts.raw` (đuôi `.raw`: chép nguyên văn, không qua Handlebars và không bị `tsc` của Studio biên dịch) phải giống hệt `src/schema/src/workflow-runtime.ts`; `src/generator/runtime-sync.spec.ts` báo lỗi nếu lệch.

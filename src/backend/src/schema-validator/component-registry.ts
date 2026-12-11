@@ -33,6 +33,11 @@ export const COMPONENT_REGISTRY: Record<string, ComponentRule> = {
     entityProps: ['entity'],
     defaults: { metric: 'count' },
   },
+  Chart: {
+    required: ['entity', 'groupBy'],
+    entityProps: ['entity'],
+    defaults: { metric: 'count', chartType: 'bar' },
+  },
   Card: {},
   Container: {
     defaults: { direction: 'column', gap: 16, align: 'stretch', wrap: false },
@@ -41,8 +46,20 @@ export const COMPONENT_REGISTRY: Record<string, ComponentRule> = {
   Modal: {},
 };
 
-/** Phép thống kê của `Stat`, khớp `metric` của API `/stats` */
+/** Phép thống kê của `Stat` và `Chart`, khớp `metric` của API `/stats` và `/stats/group` */
 export const STAT_METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const;
+
+/** Kiểu biểu đồ của `Chart` */
+export const CHART_TYPES = ['bar', 'pie', 'line'] as const;
+
+/** Kiểu field gom nhóm được cho `Chart` (field date được gom theo tháng) */
+export const GROUPABLE_TYPES = [
+  'enum',
+  'ref',
+  'boolean',
+  'string',
+  'date',
+] as const;
 
 /** Cột có sẵn ở mọi entity ngoài field người dùng khai báo */
 export const SYSTEM_FIELDS = ['id', 'createdAt', 'updatedAt'] as const;

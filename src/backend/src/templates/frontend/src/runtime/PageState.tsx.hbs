@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { runWorkflow, type MessageKind } from '../workflows'
 
@@ -49,6 +49,9 @@ export function usePageState(): PageState {
   return state
 }
 
+/** Hỏi người dùng Có/Không cho node Confirm của workflow. */
+const askConfirm = (text: string): Promise<boolean> => Promise.resolve(window.confirm(text))
+
 export interface FireOptions {
   /** Giá trị truyền vào workflow; mặc định là các ô bind của trang */
   values?: Record<string, unknown>
@@ -64,9 +67,21 @@ export function useFire(events?: Record<string, string>) {
     (event: string, options: FireOptions = {}): boolean => {
       const id = events?.[event]
       if (!id) return false
-      void runWorkflow(id, { values: options.values ?? values, params: options.params, navigate, message })
+      void runWorkflow(id, { values: options.values ?? values, params: options.params, navigate, message, confirm: askConfirm })
       return true
     },
     [events, values, navigate, message],
   )
+}
+
+/** Chạy workflow `onLoad` của trang đúng một lần mỗi lần mở trang (kể cả khi React StrictMode gắn lại component). */
+export function PageLoad({ events }: { events?: Record<string, string> }) {
+  const fire = useFire(events)
+  const fired = useRef(false)
+  useEffect(() => {
+    if (fired.current) return
+    fired.current = true
+    fire('onLoad')
+  }, [fire])
+  return null
 }

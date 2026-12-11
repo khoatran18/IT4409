@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { inventorySample, shopSample, type ComponentNode, type Page, type ProjectSchema } from '@codeflow/schema'
+import { inventorySample, shopSample, type ComponentNode, type Page, type ProjectSchema, type Workflow } from '@codeflow/schema'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Preview } from './Preview'
 import { sampleRows, sampleValue } from './sample-data'
 
@@ -404,5 +404,194 @@ describe('quan hệ ref (shopSample)', () => {
     expect([...select.options].map((o) => o.textContent)).toEqual(['-- chọn Customer --', 'Customer 1', 'Customer 2', 'Customer 3', 'Customer 4', 'Customer 5'])
     await act(async () => root.querySelector('form')!.requestSubmit())
     expect(text(root, '.rp-error').length).toBeGreaterThan(0)
+  })
+})
+
+describe('Stat và bộ lọc cột (inventorySample)', () => {
+  // price của Product mẫu tính bằng sampleValue nên kiểm tra theo chính hàm đó
+  const prices = sampleRows(inventorySample.entities[0]).map((r) => Number(r.price))
+
+  it('Stat count hiện số bản ghi mẫu và nhãn mặc định', async () => {
+    const root = await mount(project([node('s', 'Stat', { entity: 'Product' })]))
+    expect(text(root, '.rp-stat-value')).toEqual(['23'])
+    expect(text(root, '.rp-stat-label')).toEqual(['Số Product'])
+  })
+
+  it('Stat sum/max theo field number và theo điều kiện lọc', async () => {
+    const root = await mount(
+      project([
+        node('a', 'Stat', { entity: 'Product', metric: 'sum', field: 'price', label: 'Tổng giá' }),
+        node('b', 'Stat', { entity: 'Product', metric: 'max', field: 'price' }),
+        node('c', 'Stat', { entity: 'Product', filterField: 'category', filterValue: 'Food' }),
+      ]),
+    )
+    const total = prices.reduce((a, b) => a + b, 0)
+    const [sum, max, count] = text(root, '.rp-stat-value')
+    expect(Number(sum?.replace(/\./g, ''))).toBe(total)
+    expect(Number(max)).toBe(Math.max(...prices))
+    const food = sampleRows(inventorySample.entities[0]).filter((r) => r.category === 'Food').length
+    expect(count).toBe(String(food))
+    expect(text(root, '.rp-stat-label')[0]).toBe('Tổng giá')
+  })
+
+  it('Stat thiếu field number thì báo cảnh báo thay vì hiện số sai', async () => {
+    const root = await mount(project([node('a', 'Stat', { entity: 'Product', metric: 'sum' }), node('b', 'Stat', {})]))
+    expect(text(root, '.rp-unknown')).toEqual(['Stat: sum cần chọn field kiểu number', 'Stat: chưa chọn entity'])
+  })
+
+  it('Table có filterFields: hiện ô lọc, lọc enum rồi xóa bộ lọc', async () => {
+    const root = await mount(
+      project([node('t', 'Table', { entity: 'Product', columns: ['name', 'category'], pageSize: 100, filterFields: ['category', 'price'] })]),
+    )
+    expect(root.querySelectorAll('.rp-filter')).toHaveLength(2)
+    const rows = () => root.querySelectorAll('.rp-table tbody tr').length
+    expect(rows()).toBe(23)
+
+    await act(async () => setValue(root.querySelector<HTMLSelectElement>('select[aria-label="Lọc category"]')!, 'Food'))
+    const food = sampleRows(inventorySample.entities[0]).filter((r) => r.category === 'Food').length
+    expect(rows()).toBe(food)
+
+    await act(async () => setValue(root.querySelector<HTMLInputElement>('input[aria-label="price từ"]')!, '1000'))
+    expect(root.textContent).toContain('Không có dữ liệu')
+
+    await click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Xóa bộ lọc'))
+    expect(rows()).toBe(23)
+  })
+
+  it('Table không có filterFields thì không có thanh lọc', async () => {
+    const root = await mount(project([node('t', 'Table', { entity: 'Product', columns: ['name'] })]))
+    expect(root.querySelector('.rp-filters')).toBeNull()
+  })
+})
+
+describe('Chart (inventorySample)', () => {
+  const products = inventorySample.entities[0]
+  const rows = sampleRows(products)
+
+  it('bar: một dòng cho mỗi nhóm theo field category, đúng số lượng và có tiêu đề', async () => {
+    const root = await mount(project([node('ch', 'Chart', { entity: 'Product', groupBy: 'category', title: 'Theo loại' })]))
+    expect(text(root, '.rp-chart-title')).toEqual(['Theo loại'])
+    const expected = new Map<string, number>()
+    for (const r of rows) expected.set(String(r.category), (expected.get(String(r.category)) ?? 0) + 1)
+    const shown = new Map(
+      [...root.querySelectorAll('.rp-chart-row')].map((row) => [row.querySelector('.rp-chart-label')!.textContent!, Number(row.querySelector('.rp-chart-value')!.textContent)]),
+    )
+    expect(shown).toEqual(expected)
+  })
+
+  it('bar: sum theo field số, cột dài nhất rộng 100%', async () => {
+    const root = await mount(project([node('ch', 'Chart', { entity: 'Product', groupBy: 'category', metric: 'sum', field: 'price' })]))
+    const widths = [...root.querySelectorAll<HTMLElement>('.rp-chart-bar')].map((el) => el.style.width)
+    expect(widths).toContain('100%')
+  })
+
+  it('pie: vẽ SVG một vòng cung mỗi nhóm và chú thích', async () => {
+    const root = await mount(project([node('ch', 'Chart', { entity: 'Product', groupBy: 'category', chartType: 'pie' })]))
+    const groups = new Set(rows.map((r) => r.category)).size
+    expect(root.querySelectorAll('svg circle[stroke-dasharray]')).toHaveLength(groups)
+    expect(root.querySelectorAll('.rp-chart-legend li')).toHaveLength(groups)
+  })
+
+  it('line: gom field date theo tháng, mỗi tháng một điểm', async () => {
+    const root = await mount(project([node('ch', 'Chart', { entity: 'Product', groupBy: 'releasedAt', chartType: 'line' })]))
+    const months = new Set(rows.map((r) => String(r.releasedAt).slice(0, 7))).size
+    expect(root.querySelectorAll('svg.rp-chart-line circle')).toHaveLength(months)
+    expect(root.querySelector('svg polyline')).not.toBeNull()
+  })
+
+  it('cảnh báo khi thiếu entity, thiếu field gom nhóm hoặc metric số thiếu field số', async () => {
+    const root = await mount(
+      project([
+        node('a', 'Chart', {}),
+        node('b', 'Chart', { entity: 'Product' }),
+        node('c', 'Chart', { entity: 'Product', groupBy: 'category', metric: 'sum' }),
+        node('d', 'Chart', { entity: 'Product', groupBy: 'price' }),
+      ]),
+    )
+    expect(text(root, '.rp-unknown')).toEqual([
+      'Chart: chưa chọn entity',
+      'Chart: chọn field để gom nhóm (enum, ref, boolean, string hoặc date)',
+      'Chart: sum cần chọn field kiểu number',
+      'Chart: chọn field để gom nhóm (enum, ref, boolean, string hoặc date)',
+    ])
+  })
+})
+
+describe('workflow nâng cao trong preview', () => {
+  const wf = (nodes: Workflow['nodes'], edges: Workflow['edges'] = []): Workflow[] => [{ id: 'wf1', nodes, edges }]
+  const toast = (root: HTMLElement) => root.querySelector('.rp-toast')?.textContent
+
+  it('onLoad của trang chạy khi mở preview', async () => {
+    const page: Page = { id: 'p1', route: '/', title: 'Trang chủ', requireRole: [], events: { onLoad: 'wf1' }, components: [] }
+    const nodes: Workflow['nodes'] = [{ id: 'n1', type: 'showMessage', config: { kind: 'info', text: 'Chào mừng' } }]
+    const root = await mount(project([], { pages: [page], workflows: wf(nodes) }))
+    expect(toast(root)).toBe('Chào mừng')
+  })
+
+  it('onLoad chạy lại khi chuyển sang trang khác có onLoad, không chạy khi gõ vào ô nhập', async () => {
+    const pages: Page[] = [
+      { id: 'p1', route: '/a', title: 'A', requireRole: [], components: [node('i', 'Input', { bindField: 'q' })] },
+      { id: 'p2', route: '/b', title: 'B', requireRole: [], events: { onLoad: 'wf1' }, components: [] },
+    ]
+    const nodes: Workflow['nodes'] = [{ id: 'n1', type: 'showMessage', config: { text: 'Mở B' } }]
+    const root = await mount(project([], { pages, workflows: wf(nodes) }))
+    expect(toast(root)).toBeUndefined()
+    await act(async () => setValue(root.querySelector<HTMLInputElement>('input')!, 'abc'))
+    expect(toast(root)).toBeUndefined()
+    await click([...root.querySelectorAll('.rp-nav')].find((b) => b.textContent === 'B'))
+    expect(toast(root)).toBe('Mở B')
+  })
+
+  it('onLoad trỏ tới workflow không tồn tại thì báo lỗi', async () => {
+    const page: Page = { id: 'p1', route: '/', title: 'Trang', requireRole: [], events: { onLoad: 'zz' }, components: [] }
+    const root = await mount(project([], { pages: [page] }))
+    expect(toast(root)).toBe('Workflow "zz" không tồn tại')
+  })
+
+  it('onLoad không chạy khi role không được xem trang', async () => {
+    const page: Page = { id: 'p1', route: '/', title: 'Trang', requireRole: ['admin'], events: { onLoad: 'wf1' }, components: [] }
+    const nodes: Workflow['nodes'] = [{ id: 'n1', type: 'showMessage', config: { text: 'đã chạy' } }]
+    const root = await mount(project([], { pages: [page], workflows: wf(nodes), roles: ['user', 'admin'] }))
+    expect(toast(root)).toBeUndefined()
+    await act(async () => setValue(root.querySelector<HTMLSelectElement>('select[aria-label="Xem với role"]')!, 'admin'))
+    expect(toast(root)).toBe('đã chạy')
+  })
+
+  it('Confirm hỏi bằng window.confirm: Không thì đi nhánh false, thông báo có nội suy', async () => {
+    const asked: string[] = []
+    const confirm = vi.spyOn(window, 'confirm').mockImplementation((message) => (asked.push(String(message)), false))
+    const nodes: Workflow['nodes'] = [
+      { id: 'n1', type: 'confirm', config: { text: 'Xóa {{values.name}}?' } },
+      { id: 'n2', type: 'showMessage', config: { text: 'Đã xóa' } },
+      { id: 'n3', type: 'showMessage', config: { kind: 'info', text: 'Đã hủy' } },
+    ]
+    const edges: Workflow['edges'] = [{ from: 'n1', to: 'n2', branch: 'true' }, { from: 'n1', to: 'n3', branch: 'false' }]
+    const button = node('b', 'Button', { text: 'Xóa' }, { events: { onClick: 'wf1' } })
+    const root = await mount(project([node('i', 'Input', { bindField: 'name' }), button], { workflows: wf(nodes, edges) }))
+    await act(async () => setValue(root.querySelector<HTMLInputElement>('input')!, 'An'))
+    await click(root.querySelector('.rp-button'))
+    expect(asked).toEqual(['Xóa An?'])
+    expect(toast(root)).toBe('Đã hủy')
+    confirm.mockImplementation(() => true)
+    await click(root.querySelector('.rp-button'))
+    expect(toast(root)).toBe('Đã xóa')
+    confirm.mockRestore()
+  })
+
+  it('For each qua danh sách callApi, cộng dồn biến rồi thông báo tổng', async () => {
+    const nodes: Workflow['nodes'] = [
+      { id: 'n1', type: 'callApi', config: { entity: 'Product', op: 'list' } },
+      { id: 'n2', type: 'forEach', config: { list: 'result' } },
+      { id: 'n3', type: 'setVariable', config: { name: 'n', mode: 'add', value: '1' } },
+      { id: 'n4', type: 'showMessage', config: { text: 'Có {{vars.n}} sản phẩm' } },
+    ]
+    const edges: Workflow['edges'] = [
+      { from: 'n1', to: 'n2' },
+      { from: 'n2', to: 'n3', branch: 'body' },
+      { from: 'n2', to: 'n4', branch: 'done' },
+    ]
+    const root = await mount(project([node('b', 'Button', {}, { events: { onClick: 'wf1' } })], { workflows: wf(nodes, edges) }))
+    await click(root.querySelector('.rp-button'))
+    expect(toast(root)).toBe('Có 23 sản phẩm')
   })
 })

@@ -1,8 +1,17 @@
+/* Thanh chế độ cố định phía trên; bên dưới là các cột. Cao bằng phần còn lại của màn hình, mỗi cột tự cuộn */
+.editor-shell {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 220px);
+  min-height: 480px;
+  text-align: left;
+}
+
 .editor {
   display: grid;
-  grid-template-columns: 260px 1fr 300px;
+  grid-template-columns: 250px 1fr 300px;
   flex: 1;
-  text-align: left;
+  min-height: 0;
 }
 
 .editor-preview {
@@ -11,24 +20,110 @@
 
 .editor-side {
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.editor > .panel,
+.editor-main {
+  min-height: 0;
+}
+
+.editor-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--code-bg);
+}
+
+/* Thanh chế độ: segmented control */
+.editor-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.editor-toolbar:empty {
+  display: none;
+}
+
+.editor-toolbar button {
+  padding: 5px 12px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .editor-toolbar button[aria-pressed='true'] {
-  border-color: var(--accent);
-  font-weight: 600;
+  background: var(--accent-bg);
+  color: var(--accent);
 }
 
+.editor-toolbar button:not([aria-pressed]) {
+  margin-left: auto;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.editor-main .canvas {
+  flex: 1;
+}
+
+.panel {
+  padding: 16px;
+  border-inline: 1px solid var(--border);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.panel h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.canvas {
+  padding: 24px;
+  background: var(--code-bg);
+}
+
+.canvas-page {
+  min-height: 480px;
+  padding: 16px;
+  background: var(--bg);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.over {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Pages panel */
 .page-list {
   list-style: none;
   margin: 0 0 8px;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
 .page-item {
   display: flex;
   gap: 2px;
+}
+
+.page-item button:not(.page-name) {
+  flex: none;
+  padding: 5px 7px;
 }
 
 .page-name {
@@ -43,47 +138,35 @@
 .page-current .page-name {
   border-color: var(--accent);
   background: var(--accent-bg);
+  color: var(--accent);
 }
 
 .settings-title {
   margin: 16px 0 8px;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
-  opacity: 0.7;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
 }
 
 .page-from-entity {
   margin-top: 12px;
 }
 
-.panel {
-  padding: 16px;
-  border-inline: 1px solid var(--border);
+/* Palette */
+.palette-search {
+  width: 100%;
+  margin-bottom: 8px;
 }
 
-.panel h2 {
-  font-size: 16px;
-}
-
-.canvas {
-  padding: 24px;
-  background: var(--code-bg);
-}
-
-.canvas-page {
-  min-height: 480px;
-  padding: 16px;
-  background: var(--bg);
-  border: 1px dashed var(--border);
-}
-
-.over {
-  outline: 2px solid var(--accent);
-}
-
-.hint {
-  color: var(--text);
-  font-size: 14px;
+.palette-group {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
 }
 
 .palette-list {
@@ -91,60 +174,62 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .palette-item {
-  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
+  background: var(--bg);
   cursor: grab;
   touch-action: none;
   user-select: none;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+
+.palette-item:hover {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.palette-item svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.palette-item:hover svg {
+  color: var(--accent);
 }
 
 .palette-item.dragging {
   opacity: 0.5;
 }
 
-.editor-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+.drag-chip {
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  box-shadow: var(--shadow-md);
+  color: var(--accent-contrast);
+  cursor: grabbing;
 }
 
-.editor-toolbar {
-  display: flex;
-  gap: 8px;
-  padding: 8px 24px 0;
-  background: var(--code-bg);
-}
-
-.editor-toolbar:empty {
-  display: none;
-}
-
-.editor-main .canvas {
-  flex: 1;
-}
-
-.palette-search {
-  width: 100%;
-  box-sizing: border-box;
-  margin-bottom: 8px;
-}
-
-.palette-group {
-  margin: 12px 0 6px;
-  font-size: 13px;
-  text-transform: uppercase;
-  opacity: 0.7;
-}
-
+/* Node trên canvas */
 .node {
   padding: 4px;
   border: 1px solid transparent;
+  border-radius: var(--radius);
   cursor: grab;
+}
+
+.node:hover {
+  border-color: var(--border-strong);
 }
 
 .node.dragging {
@@ -152,18 +237,24 @@
 }
 
 .node.invalid {
-  border-color: #d33;
+  border-color: var(--danger);
+}
+
+.node.selected {
+  border-color: var(--accent);
+  background: var(--accent-bg);
 }
 
 .node-warn {
   display: block;
-  color: #d33;
+  color: var(--danger);
   font-size: 12px;
 }
 
 .slot {
   flex: none;
   background: transparent;
+  border-radius: 2px;
 }
 
 .slot-v {
@@ -179,14 +270,7 @@
   background: var(--accent);
 }
 
-.drag-chip {
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
-  cursor: grabbing;
-}
-
+/* Preview các component trong canvas */
 .pv-heading {
   margin: 0;
 }
@@ -195,7 +279,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .pv-check {
@@ -206,12 +290,12 @@
 .pv-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .pv-table th,
 .pv-table td {
-  padding: 4px 8px;
+  padding: 6px 10px;
   border: 1px solid var(--border);
   text-align: left;
 }
@@ -224,44 +308,14 @@
 
 .pv-card {
   border-style: solid;
-  border-radius: 8px;
-}
-
-.prop {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 12px;
-}
-
-.prop-required,
-.prop-error {
-  color: #d33;
-}
-
-.prop-invalid input:not([type='checkbox']),
-.prop-invalid select {
-  border-color: #d33;
-}
-
-.prop-checks {
-  display: grid;
-  gap: 2px;
-}
-
-.prop-reset {
-  justify-self: start;
-  font-size: 12px;
-}
-
-.node.selected {
-  border-color: var(--accent);
-  background: var(--accent-bg);
+  border-radius: var(--radius-lg);
 }
 
 .pv-container {
   min-height: 48px;
   padding: 8px;
-  border: 1px dashed var(--border);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
 }
 
 .pv-container-body {
@@ -276,7 +330,7 @@
   display: flex;
   min-width: 0;
   min-height: 32px;
-  border: 1px dotted var(--border);
+  border: 1px dotted var(--border-strong);
 }
 
 .pv-grid-cell > .node {
@@ -286,10 +340,10 @@
 
 .pv-button {
   padding: 6px 14px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
 }
 
 .pv-button.pv-secondary {
@@ -297,7 +351,68 @@
   color: var(--accent);
 }
 
+/* Properties panel */
+.prop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.panel select,
+.panel input:not([type='checkbox']):not([type='radio']),
+.panel textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prop-required,
+.prop-error {
+  color: var(--danger);
+}
+
+.prop-invalid input:not([type='checkbox']),
+.prop-invalid select {
+  border-color: var(--danger);
+}
+
+.prop-checks {
+  display: grid;
+  gap: 2px;
+}
+
+.prop-reset {
+  justify-self: start;
+  font-size: 12px;
+}
+
 .prop-event-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.prop-event-actions button {
+  white-space: nowrap;
+}
+
+.editor-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pv-placeholder {
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.prop-help {
+  display: block;
+  line-height: 1.4;
 }

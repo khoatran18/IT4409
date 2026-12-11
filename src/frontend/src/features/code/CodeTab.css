@@ -1,0 +1,52 @@
+.code-tab__body {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.code-tab__files {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+}
+
+.code-tab__files button {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: 12.5px/1.5 var(--mono);
+  text-align: left;
+}
+
+.code-tab__files button.active {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.code-tab__viewer h3 {
+  margin: 0 0 8px;
+  font: 13px/1.4 var(--mono);
+  color: var(--text-muted);
+}
+
+.code-tab__viewer pre {
+  margin: 0;
+  padding: 14px;
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--code-bg);
+  color: var(--text-h);
+  font: 12.5px/1.6 var(--mono);
+}

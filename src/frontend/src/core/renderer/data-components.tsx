@@ -3,7 +3,8 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { resolveProps } from '../registry'
 import { usePreview } from './context'
 import type { RendererProps } from './registry'
-import { applyFilters, computeStat, filterableFields, STAT_METRICS, type FilterInput, type StatMetric } from './data-logic'
+import { ChartView, type ChartKind } from './ChartView'
+import { applyFilters, computeGroups, computeStat, filterableFields, GROUPABLE_TYPES, STAT_METRICS, type FilterInput, type StatMetric } from './data-logic'
 import { formatCell, sampleRows, sampleValue, type SampleRow } from './sample-data'
 
 function useEntity(name: unknown): Entity | undefined {
@@ -268,4 +269,27 @@ export function StatCard({ node }: RendererProps) {
       <div className="rp-stat-value">{formatStat(computeStat(entity, rows, metric, field, filter))}</div>
     </div>
   )
+}
+
+const CHART_KINDS: ChartKind[] = ['bar', 'pie', 'line']
+
+/** Biểu đồ: gom dữ liệu mẫu theo một field và tính metric, cùng quy tắc với `/stats/group` của app sinh ra */
+export function ChartCard({ node }: RendererProps) {
+  const props = resolveProps(node)
+  const entity = useEntity(props.entity)
+  const rows = useMemo(() => (entity ? sampleRows(entity) : []), [entity])
+  if (!entity) return <Warning>Chart: chưa chọn entity</Warning>
+
+  const groupBy = typeof props.groupBy === 'string' ? props.groupBy : ''
+  const by = entity.fields.find((f) => f.name === groupBy)
+  if (!by || !(GROUPABLE_TYPES as readonly string[]).includes(by.type)) return <Warning>Chart: chọn field để gom nhóm (enum, ref, boolean, string hoặc date)</Warning>
+  const metric = STAT_METRICS.includes(props.metric as StatMetric) ? (props.metric as StatMetric) : 'count'
+  const field = typeof props.field === 'string' ? props.field : undefined
+  if (metric !== 'count' && !entity.fields.some((f) => f.name === field && f.type === 'number')) {
+    return <Warning>{`Chart: ${metric} cần chọn field kiểu number`}</Warning>
+  }
+  const filter = props.filterField ? { field: String(props.filterField), value: String(props.filterValue ?? '') } : undefined
+  const kind = CHART_KINDS.includes(props.chartType as ChartKind) ? (props.chartType as ChartKind) : 'bar'
+  const title = props.title ? String(props.title) : undefined
+  return <ChartView kind={kind} title={title} data={computeGroups(entity, rows, groupBy, metric, field, filter)} />
 }

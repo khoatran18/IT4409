@@ -1,4 +1,4 @@
-import type { ProjectSchema, TemplateContext } from '@codeflow/schema';
+import { resolveMiddleware, type ProjectSchema, type TemplateContext } from '@codeflow/schema';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import Handlebars from 'handlebars';
@@ -25,6 +25,8 @@ export function buildContext(): TemplateContext {
     project: { name: 'school-admin', kebabName: 'school-admin', version: 1 },
     db: { id: 'postgres' },
     auth: { allowSelfRegister: false },
+    theme: { accent: '#2563eb', radius: 6 },
+    middleware: resolveMiddleware(undefined),
     roles: ['admin', 'user'],
     entities: [
       {
@@ -41,11 +43,13 @@ export function buildContext(): TemplateContext {
           { name: 'grade', type: 'enum', required: false, unique: false, options: ['A', 'B "quoted"'] },
         ],
         permissions: { admin: 'CRUD', user: 'R' },
+        hooks: {},
       },
     ],
+    hooks: [],
     pages: [
-      { id: 'p1', route: '/students', title: 'Sinh viên', componentName: 'StudentsPage', requireRole: ['admin', 'user'] },
-      { id: 'p2', route: '/about', title: 'Giới thiệu "App" & more', componentName: 'AboutPage', requireRole: [] },
+      { id: 'p1', route: '/students', title: 'Sinh viên', componentName: 'StudentsPage', requireRole: ['admin', 'user'], events: {} },
+      { id: 'p2', route: '/about', title: 'Giới thiệu "App" & more', componentName: 'AboutPage', requireRole: [], events: {} },
     ],
     schema: schoolAdminSample,
   };
@@ -72,5 +76,7 @@ export function render(file: string, context: TemplateContext): string {
  * nên không thể cấm `{{` nói chung: chỉ bắt `{{#`, `{{{`, `{{ten}}` và `{{helper tham-số}}`.
  */
 export function hasUnrenderedHandlebars(content: string): boolean {
-  return /\{\{\{|\{\{[#/>!^&]|\{\{\s*[\w@.]+[^:{}]*\}\}/.test(content);
+  // `{{values.x}}`, `{{result.id}}`... là placeholder của workflow (chuỗi người dùng nhập, nội suy lúc chạy), không phải Handlebars
+  const withoutPlaceholders = content.replace(/\{\{\s*(?:values|params|result|vars|item|index)(?:\.\w+)*\s*\}\}/g, '');
+  return /\{\{\{|\{\{[#/>!^&]|\{\{\s*[\w@.]+[^:{}]*\}\}/.test(withoutPlaceholders);
 }

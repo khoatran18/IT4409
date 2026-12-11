@@ -9,9 +9,10 @@ node "Máy chủ / Docker host" {
     artifact "nginx.conf\ngzip · cache /assets\ntry_files · header bảo mật" as NG
   }
   node "backend (Node 22 + Express 5)" as BEC {
-    component "middleware\nlogger → rateLimit → json →\nauthenticate → authorize →\nvalidate → errorHandler" as MW
+    component "middleware\nlogger → rateLimit → securityHeaders\n→ cors → json → authenticate →\nauthorize → validate → errorHandler\n(loginLockout cho /auth/login)" as MW
     component "modules\nauth · users · <entity>…" as MD
     component "Prisma 7 + driver adapter" as PRI
+    component "workflows (hook\nafterCreate/Update/Delete)" as HK
     component "seed.ts\n(tạo admin khi bảng users trống)" as SEED
   }
   database "db (Postgres 16 | MySQL)" as DB
@@ -23,6 +24,8 @@ NG --> SPA : /, /assets
 NG --> MW : /api/*  (proxy_pass)
 MW --> MD
 MD --> PRI
+MD ..> HK : sau khi ghi thành công
+HK --> PRI
 PRI --> DB : db push khi khởi động
 SEED --> DB
 ENV ..> BEC

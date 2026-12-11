@@ -1,0 +1,146 @@
+.data-layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.data-entities {
+  padding-right: 20px;
+  border-right: 1px solid var(--border);
+}
+
+.data-entities ul {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.data-entities li button {
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+}
+
+.data-entities li button.active {
+  color: var(--accent);
+  background: var(--accent-bg);
+  font-weight: 500;
+}
+
+.data-settings,
+.data-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+  max-width: 360px;
+}
+
+.data-settings > span,
+.data-field > span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+.data-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.data-editor h2 {
+  margin-top: 8px;
+}
+
+.data-fields {
+  width: 100%;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.data-fields th {
+  background: var(--bg-subtle);
+}
+
+.data-fields th,
+.data-fields td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.data-fields tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-fields .ui-input {
+  width: 100%;
+  min-width: 100px;
+}
+
+.data-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.data-error {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.data-issues {
+  margin-top: 24px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--danger-bg);
+}
+
+.data-issues h2 {
+  font-size: 14px;
+  color: var(--danger);
+}
+
+.data-issues ul {
+  margin-bottom: 0;
+  padding-left: 18px;
+}
+
+.data-hooks {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.data-hooks h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.data-hook {
+  display: grid;
+  grid-template-columns: 240px minmax(160px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  max-width: 760px;
+}
+
+.data-hook label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-h);
+}

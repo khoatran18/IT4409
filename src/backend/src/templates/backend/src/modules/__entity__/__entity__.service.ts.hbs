@@ -1,9 +1,12 @@
 import { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
-import { buildFilter, parseStatsQuery, type FilterSpecs } from '../../lib/filter';
+import { buildFilter, MAX_GROUPS, parseGroupQuery, parseStatsQuery, type FilterSpecs, type Metric } from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
+{{#if (hasHooks entity)}}
+import { runHook } from '../../workflows';
+{{/if}}
 {{#if (usesOwnerScope entity)}}
 import { ownerScope } from '../../lib/scope';
 {{/if}}
@@ -133,6 +136,117 @@ export async function stats{{entity.pascal}}(query: { metric?: unknown; field?: 
   return { value: value ?? (metric === 'sum' ? 0 : null) };
 }
 
+/** Field gom nhóm được của `/stats/group`: enum, boolean, string, ref và date (date gom theo tháng) */
+const GROUPABLE: readonly { name: string; type: string; column: string }[] = [
+{{#each entity.fields}}
+{{#if (eq type "text")}}{{else if (eq type "number")}}{{else}}
+  { name: {{json name}}, type: {{json type}}, column: {{json (columnName this)}} },
+{{/if}}
+{{/each}}
+];
+
+{{#if (refFields entity)}}
+/** Nhãn của bản ghi được tham chiếu, theo từng field ref */
+const REF_LABELS: Record<string, (ids: string[], user: AuthUser) => Promise<Map<string, string>>> = {
+{{#each (refFields entity)}}
+  {{json field.name}}: async (ids, user) => {
+    const rows = await prisma.{{target.camel}}.findMany({
+      where: { id: { in: ids }{{#if target.ownerOnly}}, ...ownerScope(user){{/if}} },
+      select: { id: true{{#unless (eq field.ref.displayField "id")}}, {{field.ref.displayField}}: true{{/unless}} },
+    });
+    return new Map(rows.map((row) => [row.id, String(row.{{field.ref.displayField}})]));
+  },
+{{/each}}
+};
+
+{{/if}}
+interface Group {
+  key: string | null;
+  label: string;
+  value: number | null;
+}
+
+const EMPTY_LABEL = '(trống)';
+
+/** Kết quả của một metric trên danh sách số; sum là 0 và các metric còn lại là null khi không có số nào */
+function reduceMetric(metric: Metric, numbers: number[]): number | null {
+  if (metric === 'count') return numbers.length;
+  if (numbers.length === 0) return metric === 'sum' ? 0 : null;
+  const sum = numbers.reduce((a, b) => a + b, 0);
+  if (metric === 'sum') return sum;
+  if (metric === 'avg') return sum / numbers.length;
+  return metric === 'min' ? Math.min(...numbers) : Math.max(...numbers);
+}
+
+const byValueDesc = (a: Group, b: Group) => (b.value ?? -Infinity) - (a.value ?? -Infinity) || a.label.localeCompare(b.label);
+
+/** Số bản ghi tối đa được đọc để gom theo tháng (các bản ghi mới nhất theo ngày) */
+const MONTH_SCAN_LIMIT = 20000;
+
+/**
+ * Thống kê theo nhóm cho biểu đồ: `by` là field gom nhóm, `metric`/`field` như `/stats`, kèm `filter[...]`.
+ * Trả tối đa MAX_GROUPS nhóm: field date gom theo tháng và xếp theo thời gian, các field khác xếp theo giá trị giảm dần.
+ */
+export async function statsGroup{{entity.pascal}}(query: { by?: unknown; metric?: unknown; field?: unknown; filter?: unknown }, user: AuthUser) {
+  const { by, metric, field } = parseGroupQuery(query, GROUPABLE.map((g) => g.name), NUMERIC);
+  const spec = GROUPABLE.find((g) => g.name === by)!;
+  const where = scopedWhere(query.filter, user);
+  const delegate = prisma.{{entity.camel}} as unknown as {
+    groupBy: (args: unknown) => Promise<Record<string, any>[]>;
+    findMany: (args: unknown) => Promise<Record<string, unknown>[]>;
+  };
+
+  if (spec.type === 'date') {
+    const rows = await delegate.findMany({
+      where,
+      select: { [spec.column]: true, ...(field ? { [field]: true } : {}) },
+      orderBy: { [spec.column]: 'desc' },
+      take: MONTH_SCAN_LIMIT,
+    });
+    const months = new Map<string, number[]>();
+    for (const row of rows) {
+      const cell = row[spec.column];
+      const month = cell instanceof Date ? cell.toISOString().slice(0, 7) : '';
+      const value = metric === 'count' || !field ? 1 : Number(row[field]);
+      const bucket = months.get(month) ?? [];
+      if (!Number.isNaN(value) && (metric === 'count' || row[field!] !== null)) bucket.push(value);
+      months.set(month, bucket);
+    }
+    const data: Group[] = [...months.entries()]
+      .map(([month, numbers]) => ({ key: month || null, label: month || EMPTY_LABEL, value: reduceMetric(metric, numbers) }))
+      .sort((a, b) => (a.key ?? '').localeCompare(b.key ?? ''));
+    return data.slice(0, MAX_GROUPS);
+  }
+
+  const rows = await delegate.groupBy({
+    by: [spec.column],
+    where,
+    ...(metric === 'count' ? { _count: { _all: true } } : { [`_${metric}`]: { [field!]: true } }),
+  });
+  const valueOf = (row: Record<string, any>): number | null => {
+    const raw = metric === 'count' ? row._count?._all : row[`_${metric}`]?.[field!];
+    return raw === null || raw === undefined ? null : Number(raw);
+  };
+{{#if (refFields entity)}}
+  const refIds = spec.type === 'ref' ? rows.map((r) => r[spec.column]).filter((id): id is string => typeof id === 'string') : [];
+  const refLabels = spec.type === 'ref' && refIds.length > 0 ? await REF_LABELS[spec.name](refIds, user) : new Map<string, string>();
+{{/if}}
+  const labelOf = (cell: unknown): string => {
+    if (cell === null || cell === undefined || cell === '') return EMPTY_LABEL;
+    if (spec.type === 'boolean') return cell ? 'Có' : 'Không';
+{{#if (refFields entity)}}
+    if (spec.type === 'ref') return refLabels.get(String(cell)) ?? '(không rõ)';
+{{/if}}
+    return String(cell);
+  };
+  const data: Group[] = rows.map((row) => {
+    const cell = row[spec.column];
+    const empty = cell === null || cell === undefined || cell === '';
+    return { key: empty ? null : String(cell), label: labelOf(cell), value: valueOf(row) };
+  });
+  return data.sort(byValueDesc).slice(0, MAX_GROUPS);
+}
+
 export async function get{{entity.pascal}}(id: string, user: AuthUser) {
   const record = await prisma.{{entity.camel}}.findFirst({
     where: { id{{#if entity.ownerOnly}}, ...ownerScope(user){{/if}} },
@@ -154,7 +268,13 @@ export async function create{{entity.pascal}}(input: {{entity.pascal}}Input, use
     include,
 {{/if}}
   });
+{{#if entity.hooks.afterCreate}}
+  const created = {{#if (refFields entity)}}present(record){{else}}record{{/if}};
+  await runHook({{json entity.name}}, 'afterCreate', created, user.id);
+  return created;
+{{else}}
   return {{#if (refFields entity)}}present(record){{else}}record{{/if}};
+{{/if}}
 }
 
 /** Cập nhật toàn bộ: field tùy chọn không gửi sẽ về null */
@@ -180,12 +300,25 @@ export async function update{{entity.pascal}}(id: string, input: {{entity.pascal
     include,
 {{/if}}
   });
+{{#if entity.hooks.afterUpdate}}
+  const updated = {{#if (refFields entity)}}present(record){{else}}record{{/if}};
+  await runHook({{json entity.name}}, 'afterUpdate', updated, user.id);
+  return updated;
+{{else}}
   return {{#if (refFields entity)}}present(record){{else}}record{{/if}};
+{{/if}}
 }
 
 export async function delete{{entity.pascal}}(id: string, user: AuthUser) {
+{{#if entity.hooks.afterDelete}}
+  // đọc trước khi xóa (đồng thời kiểm tra tồn tại và phạm vi chủ sở hữu) để hook nhận được bản ghi đã xóa
+  const removed = await get{{entity.pascal}}(id, user);
+  await prisma.{{entity.camel}}.delete({ where: { id } });
+  await runHook({{json entity.name}}, 'afterDelete', removed, user.id);
+{{else}}
 {{#if entity.ownerOnly}}
   await get{{entity.pascal}}(id, user);
 {{/if}}
   await prisma.{{entity.camel}}.delete({ where: { id } });
+{{/if}}
 }

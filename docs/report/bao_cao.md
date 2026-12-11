@@ -43,9 +43,9 @@ Thuật ngữ:
 | Nhóm | Chức năng |
 |---|---|
 | Studio | Đăng ký/đăng nhập (JWT + refresh xoay vòng); CRUD project với khóa lạc quan `version`; workspace và thành viên; cấp quyền `view`/`edit` theo project kèm audit log |
-| Editor | Kéo thả component (lồng container, Grid), Properties dựng từ registry, quản lý trang/route, workflow editor, Preview bằng dữ liệu mẫu |
+| Editor | Kéo thả 13 component (lồng container, Grid, Stat, Chart), Properties dựng từ registry, quản lý trang/route, workflow editor (8 loại node, gồm Confirm, Set variable, Delay, For each), Preview bằng dữ liệu mẫu; chỉnh giao diện (màu nhấn, bo góc) và middleware của app sinh ra |
 | Generator | Validate schema → sinh backend + frontend + Docker → ZIP; xem trước code; PostgreSQL và MySQL |
-| UserApp | CRUD theo entity, đăng nhập, RBAC theo ma trận C/R/U/D, owner-only, quan hệ 1-n, lọc cột, thống kê (`Stat`), workflow chạy thật, quản lý người dùng |
+| UserApp | CRUD theo entity, đăng nhập, RBAC theo ma trận C/R/U/D, owner-only, quan hệ 1-n, lọc cột, thống kê (`Stat`) và biểu đồ (`Chart`), workflow chạy thật, hook server (`afterCreate/Update/Delete`), quản lý người dùng |
 
 ### 1.3. Công nghệ
 | Lớp | Công nghệ |
@@ -103,7 +103,7 @@ Mỗi module NestJS đảm nhiệm một nhóm API dưới tiền tố `/api/v1`
 *Hình 3.3 – ER: `docs/puml/04_er_studio.puml`*
 
 ### 3.4. Project Schema
-Cấu trúc gồm `meta` (tên, version, database), `entities` (field kiểu `string/text/number/boolean/date/enum/ref`), `roles`, `permissions[entity][role]` dạng chuỗi `C?R?U?D?`, `pages` (cây component) và `workflows` (node + cạnh).
+Cấu trúc gồm `meta`, `theme`, `middleware` (tên, version, database), `entities` (field kiểu `string/text/number/boolean/date/enum/ref`), `roles`, `permissions[entity][role]` dạng chuỗi `C?R?U?D?`, `pages` (cây component) và `workflows` (node + cạnh); entity có `hooks`, page có `events.onLoad`.
 
 *Hình 3.4 – Lớp Project Schema: `docs/puml/05_project_schema_class.puml`*
 
@@ -125,17 +125,17 @@ Quyền project = `effectiveAccess` (admin và chủ sở hữu là `edit`, ngư
 *Hình 3.8 – Quy tắc cấp quyền: `docs/puml/09_grant_policy.puml`*
 
 ### 3.8. Studio frontend (editor)
-`core/registry` định nghĩa component và node workflow; `core/schema-store` giữ Project Schema bằng Zustand với các hàm thuần (`operations`, `page-operations`, `workflow-operations`) nên dễ kiểm thử; `core/renderer` vẽ Preview và mô phỏng workflow; `features/*` là giao diện.
+`core/registry` định nghĩa component và node workflow; `core/schema-store` giữ Project Schema bằng Zustand với các hàm thuần (`operations`, `page-operations`, `workflow-operations`) nên dễ kiểm thử; `core/renderer` vẽ Preview và mô phỏng workflow; `features/*` là giao diện (đăng nhập, project, Entity editor, Roles, Generate, Xem code, Workspace, Chia sẻ, Giao diện, Bảo mật, editor, workflow). Studio có giao diện sáng/tối (bảng màu "Ember").
 
 *Hình 3.9 – Cấu trúc editor: `docs/puml/10_frontend_editor.puml`*
 
 ### 3.9. Workflow
-Workflow bị ràng buộc là **cây** (đúng một node bắt đầu, không vòng, condition có hai nhánh) nên mỗi node biên dịch thành một khối lệnh nối tiếp, `condition` thành `if/else`, không cần máy trạng thái. Hàm `matches()` của code sinh ra là bản sao của `evaluateCondition` ở Preview, nên cùng workflow cho cùng kết quả ở cả hai nơi.
+Workflow bị ràng buộc là **cây** (đúng một node bắt đầu, không vòng, condition có hai nhánh) nên mỗi node biên dịch thành một khối lệnh nối tiếp, `condition` thành `if/else`, không cần máy trạng thái. Phần nội suy chuỗi, biến và bộ chặn bước nằm ở `workflow-runtime` trong `@codeflow/schema`, dùng chung cho Preview và code sinh ra (có test so khớp hai phía). Workflow gắn vào entity (`hooks`) chạy trên backend của UserApp và chỉ được dùng node `callApi`, `condition`, `setVariable`, `forEach`. Hàm `matches()` của code sinh ra là bản sao của `evaluateCondition` ở Preview, nên cùng workflow cho cùng kết quả ở cả hai nơi.
 
 *Hình 3.10 – Biên dịch workflow: `docs/puml/11_workflow_compile.puml`*
 
 ### 3.10. UserApp sinh ra
-Ba container: `db` → `backend` (healthcheck `/api/health`) → `frontend` (Nginx proxy `/api/`). Backend chạy `prisma db push` rồi `seed` (tạo admin khi bảng `users` trống, không ghi đè mật khẩu). Thứ tự middleware: logger → rateLimit → json → authenticate → authorize → validate → errorHandler.
+Ba container: `db` → `backend` (healthcheck `/api/health`) → `frontend` (Nginx proxy `/api/`). Backend chạy `prisma db push` rồi `seed` (tạo admin khi bảng `users` trống, không ghi đè mật khẩu). Thứ tự middleware: logger → rateLimit → securityHeaders → cors → json → authenticate → authorize → validate → errorHandler.
 
 *Hình 3.11 – Triển khai UserApp: `docs/puml/12_generated_app_deployment.puml`*
 *Hình 3.12 – Một request CRUD của UserApp: `docs/puml/13_seq_userapp_crud.puml`*

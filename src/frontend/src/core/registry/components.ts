@@ -162,3 +162,26 @@ register({
   events: [],
   template: 'src/components/Stat.tsx.hbs',
 })
+
+register({
+  type: 'Chart',
+  label: 'Chart',
+  category: 'Data',
+  props: {
+    entity: { type: 'entityRef', required: true },
+    groupBy: {
+      type: 'field',
+      required: true,
+      kinds: ['enum', 'ref', 'boolean', 'string', 'date'],
+      help: 'Field dùng để gom nhóm. Field ngày được gom theo tháng.',
+    },
+    metric: { type: 'enum', options: ['count', 'sum', 'avg', 'min', 'max'], default: 'count' },
+    field: { type: 'field', numeric: true, help: 'Field số để tính; bỏ trống khi metric là count.' },
+    chartType: { type: 'enum', options: ['bar', 'pie', 'line'], default: 'bar' },
+    title: { type: 'string' },
+    filterField: { type: 'field', includeSystem: true },
+    filterValue: { type: 'string' },
+  },
+  events: [],
+  template: 'src/components/Chart.tsx.hbs',
+})

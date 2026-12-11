@@ -1,7 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router'
-import { EditorPage } from '../features/design'
 import { LoginPage, ProtectedRoute, RegisterPage } from '../features/auth'
-import { ProjectsPage } from '../features/projects'
+import { ProjectPage, ProjectsPage } from '../features/projects'
+import { WorkspacesPage } from '../features/workspaces'
 import { AppLayout } from './layout/AppLayout'
 
 /** Thêm route mới của Studio vào `children` của AppLayout (cần đăng nhập). */
@@ -17,7 +17,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/projects" replace /> },
       { path: 'projects', element: <ProjectsPage /> },
-      { path: 'projects/:id/editor', element: <EditorPage /> },
+      { path: 'projects/:id/:tab?', element: <ProjectPage /> },
+      { path: 'workspaces/:id?', element: <WorkspacesPage /> },
     ],
   },
 ])

@@ -1,0 +1,60 @@
+{{#if hooks.length}}
+import { prisma } from '../lib/prisma';
+{{#each entities}}
+import { {{camel}}InputSchema } from '../modules/{{kebab}}/{{kebab}}.schema';
+{{/each}}
+import { assignVariable, buildPayload, createStepGuard, listOf, matches, MAX_LOOP, recordId, type WorkflowScope } from './runtime';
+
+/**
+ * Workflow chạy phía server: mỗi hook của entity (afterCreate, afterUpdate, afterDelete) là một hàm sinh từ workflow
+ * trong Studio. Chạy sau khi thao tác ghi thành công, với quyền hệ thống (không qua RBAC, không kích hoạt hook khác).
+ */
+export type HookEvent = 'afterCreate' | 'afterUpdate' | 'afterDelete';
+
+export interface HookContext {
+  /** Bản ghi vừa tạo, vừa sửa hoặc vừa xóa */
+  values: Record<string, unknown>;
+  /** `event`, `entity` và `id` của bản ghi */
+  params: Record<string, unknown>;
+  /** Người thao tác; chủ sở hữu của bản ghi do hook tạo ra cho entity ownerOnly */
+  actorId: string;
+}
+
+interface Delegate {
+  findMany(args: unknown): Promise<unknown[]>;
+  findUnique(args: unknown): Promise<unknown>;
+  create(args: unknown): Promise<unknown>;
+  update(args: unknown): Promise<unknown>;
+  delete(args: unknown): Promise<unknown>;
+}
+
+interface Schema {
+  parse(data: unknown): Record<string, unknown>;
+  partial(): { parse(data: unknown): Record<string, unknown> };
+}
+
+{{{serverWorkflowCode}}}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Chạy hook của entity nếu có. Không bao giờ ném lỗi: thao tác ghi đã thành công nên lỗi của hook chỉ được ghi log,
+ * không làm hỏng response của request.
+ */
+export async function runHook(
+  entity: string,
+  event: HookEvent,
+  record: Record<string, unknown>,
+  actorId: string,
+): Promise<void> {
+  const run = hooks[entity]?.[event];
+  if (!run) return;
+  try {
+    await run({ values: record, params: { event, entity, id: record.id }, actorId });
+  } catch (error) {
+    console.error(JSON.stringify({ level: 'error', message: 'Hook thất bại', entity, event, id: record.id, error: errorMessage(error) }));
+  }
+}
+{{/if}}

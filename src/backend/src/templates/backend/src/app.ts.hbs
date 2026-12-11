@@ -3,8 +3,18 @@ import { env, trustProxySetting } from './config/env';
 import { prisma } from './lib/prisma';
 import { authenticate } from './middleware/auth';
 import { errorHandler, notFound } from './middleware/errorHandler';
+{{#if middleware.cors.enabled}}
+import { cors } from './middleware/cors';
+{{/if}}
+{{#if middleware.logger.enabled}}
 import { logger } from './middleware/logger';
+{{/if}}
+{{#if middleware.rateLimit.enabled}}
 import { rateLimit } from './middleware/rateLimit';
+{{/if}}
+{{#if middleware.securityHeaders.enabled}}
+import { securityHeaders } from './middleware/securityHeaders';
+{{/if}}
 import { requireAdmin } from './middleware/rbac';
 import { authRouter } from './modules/auth/auth.routes';
 import { usersRouter } from './modules/users/users.routes';
@@ -18,7 +28,16 @@ export function createApp() {
   // cần cho filter[<field>][gte]=...
   app.set('query parser', 'extended');
 
+{{#if middleware.securityHeaders.enabled}}
+  app.disable('x-powered-by');
+  app.use(securityHeaders);
+{{/if}}
+{{#if middleware.logger.enabled}}
   app.use(logger);
+{{/if}}
+{{#if middleware.cors.enabled}}
+  app.use(cors);
+{{/if}}
 
   app.get('/api/health', async (_req, res) => {
     try {
@@ -29,10 +48,12 @@ export function createApp() {
     }
   });
 
+{{#if middleware.rateLimit.enabled}}
   app.use(rateLimit(env.RATE_LIMIT_PER_MIN));
+{{/if}}
   app.use(express.json());
 
-  // Thứ tự lớp: logger, rateLimit, auth, rbac (authorize gắn trong từng router)
+  // Thứ tự lớp: securityHeaders, logger, cors, rateLimit, auth, rbac (authorize gắn trong từng router); lớp nào tắt thì bỏ qua
   app.use('/api/auth', authRouter);
   app.use('/api/users', authenticate, requireAdmin, usersRouter);
 {{#each entities}}

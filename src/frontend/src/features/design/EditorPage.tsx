@@ -10,6 +10,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { schoolAdminSample } from '@codeflow/schema'
+import { MousePointer2, Workflow, Eye, FlaskConical } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useSchemaStore } from '../../core/schema-store'
 import { WorkflowEditor } from '../workflow'
@@ -33,7 +34,10 @@ const innermostWithin: CollisionDetection = (args) => {
 }
 
 function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  )
 }
 
 export function EditorPage() {
@@ -88,43 +92,49 @@ export function EditorPage() {
       onDragEnd={handleDragEnd}
       onDragCancel={() => setDragLabel(undefined)}
     >
-      <div className={mode === 'design' ? 'editor' : 'editor editor-preview'}>
-        {mode === 'design' && (
-          <div className="editor-side">
-            <PagesPanel pageId={page?.id} onSelect={setChosenPageId} />
-            <Palette />
-          </div>
-        )}
-        <div className="editor-main">
-          <div className="editor-toolbar">
-            <button type="button" aria-pressed={mode === 'design'} onClick={() => setMode('design')}>
-              Thiết kế
+      <div className="editor-shell">
+        <div className="editor-toolbar">
+          <button type="button" aria-pressed={mode === 'design'} onClick={() => setMode('design')}>
+            <MousePointer2 size={15} aria-hidden />
+            Thiết kế
+          </button>
+          <button type="button" aria-pressed={mode === 'workflow'} onClick={() => setMode('workflow')}>
+            <Workflow size={15} aria-hidden />
+            Workflow
+          </button>
+          <button type="button" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
+            <Eye size={15} aria-hidden />
+            Xem trước
+          </button>
+          {import.meta.env.DEV && (
+            <button type="button" onClick={() => load(structuredClone(schoolAdminSample))}>
+              <FlaskConical size={15} aria-hidden />
+              Nạp schema mẫu
             </button>
-            <button type="button" aria-pressed={mode === 'workflow'} onClick={() => setMode('workflow')}>
-              Workflow
-            </button>
-            <button type="button" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
-              Xem trước
-            </button>
-            {import.meta.env.DEV && (
-              <button type="button" onClick={() => load(structuredClone(schoolAdminSample))}>
-                Nạp schema mẫu
-              </button>
-            )}
-          </div>
-          {mode === 'preview' ? (
-            <div className="canvas">
-              <PreviewPane pageId={page?.id} />
-            </div>
-          ) : mode === 'workflow' ? (
-            <WorkflowEditor workflowId={workflowId} onSelectWorkflow={setWorkflowId} />
-          ) : page ? (
-            <Canvas pageId={page.id} />
-          ) : (
-            <p className="hint">Project chưa có trang nào</p>
           )}
         </div>
-        {mode === 'design' && <Properties onOpenWorkflow={openWorkflow} />}
+        <div className={mode === 'design' ? 'editor' : 'editor editor-preview'}>
+          {mode === 'design' && (
+            <div className="editor-side">
+              <PagesPanel pageId={page?.id} onSelect={setChosenPageId} onOpenWorkflow={openWorkflow} />
+              <Palette />
+            </div>
+          )}
+          <div className="editor-main">
+            {mode === 'preview' ? (
+              <div className="canvas">
+                <PreviewPane pageId={page?.id} />
+              </div>
+            ) : mode === 'workflow' ? (
+              <WorkflowEditor workflowId={workflowId} onSelectWorkflow={setWorkflowId} />
+            ) : page ? (
+              <Canvas pageId={page.id} />
+            ) : (
+              <p className="hint">Project chưa có trang nào</p>
+            )}
+          </div>
+          {mode === 'design' && <Properties onOpenWorkflow={openWorkflow} />}
+        </div>
       </div>
       <DragOverlay dropAnimation={null}>{dragLabel ? <div className="drag-chip">{dragLabel}</div> : null}</DragOverlay>
     </DndContext>

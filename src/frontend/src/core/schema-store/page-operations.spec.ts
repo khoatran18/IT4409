@@ -7,6 +7,8 @@ import {
   pluralKebab,
   removePage,
   renamePage,
+  groupableField,
+  setPageEvent,
   setRequireRole,
   setRoute,
   validateRoute,
@@ -43,7 +45,7 @@ describe('removePage', () => {
   it('xóa page và đếm tham chiếu navigate còn trỏ tới route đã xóa', () => {
     const project = inventory()
     const result = removePage(project, 'new-product')
-    expect(result.project.pages.map((p) => p.id)).toEqual(['products'])
+    expect(result.project.pages.map((p) => p.id)).toEqual(['products', 'dashboard'])
     expect(result.dangling).toBe(1)
   })
 })
@@ -74,9 +76,9 @@ describe('setRequireRole / movePage', () => {
 
   it('đổi thứ tự menu; ở biên thì không đổi', () => {
     const project = inventory()
-    expect(movePage(project, 'products', 'down').pages.map((p) => p.id)).toEqual(['new-product', 'products'])
+    expect(movePage(project, 'products', 'down').pages.map((p) => p.id)).toEqual(['new-product', 'products', 'dashboard'])
     expect(movePage(project, 'products', 'up')).toBe(project)
-    expect(movePage(project, 'new-product', 'down')).toBe(project)
+    expect(movePage(project, 'dashboard', 'down')).toBe(project)
   })
 })
 
@@ -129,4 +131,69 @@ describe('pluralKebab', () => {
     ['Box', 'boxes'],
     ['Person', 'people'],
   ])('%s -> %s', (name, expected) => expect(pluralKebab(name)).toBe(expected))
+})
+
+describe('setPageEvent', () => {
+  const withWorkflow = (): ProjectSchema => ({ ...school(), workflows: [{ id: 'wf1', nodes: [], edges: [] }] })
+
+  it('gắn onLoad vào trang rồi gỡ thì xóa hẳn khóa events', () => {
+    const attached = setPageEvent(withWorkflow(), 'p1', 'onLoad', 'wf1')
+    expect(attached.error).toBeUndefined()
+    expect(attached.project.pages[0].events).toEqual({ onLoad: 'wf1' })
+    const detached = setPageEvent(attached.project, 'p1', 'onLoad', undefined)
+    expect(detached.project.pages[0].events).toBeUndefined()
+    expect('events' in detached.project.pages[0]).toBe(false)
+  })
+
+  it('từ chối trang hoặc workflow không tồn tại', () => {
+    expect(setPageEvent(withWorkflow(), 'zz', 'onLoad', 'wf1').error).toMatch(/trang/)
+    expect(setPageEvent(withWorkflow(), 'p1', 'onLoad', 'wf9').error).toMatch(/wf9/)
+  })
+
+  it('không đổi project gốc', () => {
+    const base = withWorkflow()
+    setPageEvent(base, 'p1', 'onLoad', 'wf1')
+    expect(base.pages[0].events).toBeUndefined()
+  })
+})
+
+describe('createPageFromEntity: Dashboard', () => {
+  it('Stat đếm + Stat tổng cho tối đa 2 field số + Chart theo field phân loại', () => {
+    const result = createPageFromEntity(inventory(), 'Product', 'dashboard')
+    expect(result.error).toBeUndefined()
+    const page = result.project.pages.at(-1)!
+    expect(page.route).toBe('/dashboard-products')
+    expect(page.title).toBe('Dashboard Product')
+    const [heading, stats, ...charts] = page.components
+    expect(heading).toMatchObject({ type: 'Heading', props: { text: 'Dashboard Product' } })
+    expect(stats.type).toBe('Container')
+    expect(stats.children![0]).toMatchObject({ type: 'Stat', props: { entity: 'Product', metric: 'count' } })
+    expect(stats.children!.slice(1).map((c) => c.props.field)).toEqual(['price', 'quantity'])
+    expect(charts[0]).toMatchObject({ type: 'Chart', props: { entity: 'Product', groupBy: 'category', metric: 'count', chartType: 'bar' } })
+    expect(charts[1]).toMatchObject({ type: 'Chart', props: { groupBy: 'category', metric: 'sum', field: 'price', chartType: 'pie' } })
+  })
+
+  it('id component không trùng nhau và không trùng với page khác', () => {
+    const base = inventory()
+    const first = createPageFromEntity(base, 'Product', 'dashboard').project
+    const second = createPageFromEntity(first, 'Product', 'dashboard').project
+    const ids: string[] = []
+    const walk = (nodes: typeof base.pages[number]['components']) => nodes.forEach((n) => (ids.push(n.id), walk(n.children ?? [])))
+    second.pages.forEach((p) => walk(p.components))
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(second.pages.map((p) => p.route).filter((r) => r.startsWith('/dashboard'))).toEqual(['/dashboard', '/dashboard-products', '/dashboard-products-2'])
+  })
+
+  it('entity không có field phân loại thì chỉ có thẻ Stat, không có Chart', () => {
+    const project: ProjectSchema = { ...school(), entities: [{ name: 'Metric', ownerOnly: false, fields: [{ name: 'value', type: 'number' }] }] }
+    const page = createPageFromEntity(project, 'Metric', 'dashboard').project.pages.at(-1)!
+    expect(page.components.map((c) => c.type)).toEqual(['Heading', 'Container'])
+  })
+
+  it('groupableField ưu tiên enum, rồi ref, boolean, string, date', () => {
+    const entity = (types: string[]) => ({ name: 'E', ownerOnly: false, fields: types.map((t, i) => ({ name: `f${i}`, type: t as 'string', ...(t === 'ref' ? { entity: 'X' } : {}) })) })
+    expect(groupableField(entity(['string', 'enum']))).toBe('f1')
+    expect(groupableField(entity(['date', 'string', 'ref']))).toBe('f2')
+    expect(groupableField(entity(['number', 'text']))).toBeUndefined()
+  })
 })

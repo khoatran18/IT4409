@@ -1,0 +1,12 @@
+{{#if middleware.securityHeaders.enabled}}
+import type { NextFunction, Request, Response } from 'express';
+
+/** Header bảo mật cho mọi phản hồi API; no-store để token và dữ liệu không bị cache ở trình duyệt hay proxy */
+export function securityHeaders(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+}
+{{/if}}

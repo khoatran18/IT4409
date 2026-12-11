@@ -2,13 +2,20 @@ import type { CSSProperties } from 'react'
 {{#each (pageComponents page.id)}}
 import {{this}} from '../components/{{this}}'
 {{/each}}
+{{#if page.events.onLoad}}
+import { PageLoad, PageStateProvider } from '../runtime/PageState'
+{{else}}
 import { PageStateProvider } from '../runtime/PageState'
+{{/if}}
 
 const pageStyle: CSSProperties = { display: 'grid', gap: 16, padding: 24, alignContent: 'start' }
 
 export default function {{page.componentName}}() {
   return (
     <PageStateProvider>
+{{#if page.events.onLoad}}
+      <PageLoad events={ {{{json page.events}}} } />
+{{/if}}
       <main style={pageStyle}>
         {{{pageJsx page.id}}}
       </main>

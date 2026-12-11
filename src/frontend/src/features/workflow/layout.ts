@@ -5,8 +5,8 @@ export interface Point {
   y: number
 }
 
-const COLUMN = 260
-const ROW = 120
+const COLUMN = 250
+const ROW = 110
 
 /** Vị trí tự động: cột theo độ sâu từ node bắt đầu, các node cùng cột xếp dọc theo thứ tự trong workflow. */
 export function layoutNodes(workflow: Workflow): Record<string, Point> {

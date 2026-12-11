@@ -21,11 +21,22 @@ export const fieldSchema = z
     path: ['entity'],
   });
 
+/**
+ * Sự kiện của entity chạy một workflow phía server (UserApp backend) sau khi thao tác ghi thành công:
+ * `afterCreate`, `afterUpdate`, `afterDelete`. Workflow chỉ được dùng node chạy được trên server (xem `SERVER_NODE_TYPES`).
+ */
+export const ENTITY_HOOKS = ['afterCreate', 'afterUpdate', 'afterDelete'] as const;
+
+/** Node workflow chạy được phía server; Navigate, Show message, Confirm và Delay chỉ có nghĩa ở trình duyệt. */
+export const SERVER_NODE_TYPES = ['callApi', 'condition', 'setVariable', 'forEach'] as const;
+
 export const entitySchema = z.object({
   name: identifier,
   ownerOnly: z.boolean().default(false),
   /** Field dùng làm nhãn khi entity này được tham chiếu; mặc định field string đầu tiên */
   displayField: z.string().optional(),
+  /** sự kiện -> id workflow chạy phía server */
+  hooks: z.record(z.string(), z.string()).optional(),
   fields: z.array(fieldSchema),
 });
 
@@ -50,15 +61,32 @@ export const componentSchema: z.ZodType<ComponentNode> = z.lazy(() =>
   }),
 ) as z.ZodType<ComponentNode>;
 
+/** Sự kiện của trang: `onLoad` chạy workflow mỗi khi người dùng mở trang. */
+export const PAGE_EVENTS = ['onLoad'] as const;
+
 export const pageSchema = z.object({
   id: z.string().min(1),
   route: z.string().startsWith('/'),
   title: z.string().min(1),
   requireRole: z.array(z.string()).default([]),
+  /** sự kiện của trang -> id workflow */
+  events: z.record(z.string(), z.string()).optional(),
   components: z.array(componentSchema).default([]),
 });
 
-export const WORKFLOW_NODE_TYPES = ['callApi', 'condition', 'navigate', 'showMessage'] as const;
+export const WORKFLOW_NODE_TYPES = [
+  'callApi',
+  'condition',
+  'navigate',
+  'showMessage',
+  'confirm',
+  'setVariable',
+  'delay',
+  'forEach',
+] as const;
+
+/** Nhánh ra của node: condition/confirm dùng true/false, forEach dùng body (mỗi phần tử) và done (sau vòng lặp). */
+export const WORKFLOW_BRANCHES = ['true', 'false', 'body', 'done'] as const;
 
 export const workflowNodeSchema = z.object({
   id: z.string().min(1),
@@ -69,8 +97,8 @@ export const workflowNodeSchema = z.object({
 export const workflowEdgeSchema = z.object({
   from: z.string(),
   to: z.string(),
-  // nhánh của node condition
-  branch: z.enum(['true', 'false']).optional(),
+  // nhánh của node có nhiều đầu ra (condition, confirm, forEach)
+  branch: z.enum(WORKFLOW_BRANCHES).optional(),
 });
 
 export const workflowSchema = z.object({
@@ -78,6 +106,79 @@ export const workflowSchema = z.object({
   nodes: z.array(workflowNodeSchema),
   edges: z.array(workflowEdgeSchema).default([]),
 });
+
+/** Giao diện chung của app sinh ra: màu nhấn (hex) và độ bo góc (px). */
+export const themeSchema = z.object({
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu phải dạng #rrggbb'),
+  radius: z.number().int().min(0).max(16),
+});
+
+export type Theme = z.infer<typeof themeSchema>;
+
+export const DEFAULT_THEME: Theme = { accent: '#2563eb', radius: 6 };
+
+/** Theme đầy đủ: giá trị thiếu hoặc sai lấy mặc định (project cũ không có `theme`). */
+export function resolveTheme(theme: Partial<Theme> | undefined): Theme {
+  const parsed = themeSchema.partial().safeParse(theme ?? {});
+  return { ...DEFAULT_THEME, ...(parsed.success ? parsed.data : {}) };
+}
+
+const ttlString = z.string().regex(/^\d+[smhd]$/, 'Dạng 15m, 12h, 7d');
+/** Origin của frontend, ví dụ https://app.example.com hoặc http://localhost:8080 (không có dấu / cuối, không có ký tự đại diện) */
+const originString = z.string().regex(/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/, 'Dạng https://ten-mien[:cổng], không có / cuối');
+
+/** Middleware của app sinh ra mà user được bật/tắt hoặc chỉnh; authenticate, authorize, validate, errorHandler luôn bật. */
+export const middlewareSchema = z.object({
+  logger: z.object({ enabled: z.boolean() }).partial(),
+  rateLimit: z
+    .object({
+      enabled: z.boolean(),
+      perMinute: z.number().int().min(10).max(100000),
+      loginPerMinute: z.number().int().min(1).max(1000),
+    })
+    .partial(),
+  securityHeaders: z.object({ enabled: z.boolean() }).partial(),
+  cors: z.object({ enabled: z.boolean(), origins: z.array(originString).max(10) }).partial(),
+  loginLockout: z
+    .object({
+      enabled: z.boolean(),
+      maxAttempts: z.number().int().min(3).max(20),
+      lockMinutes: z.number().int().min(1).max(1440),
+    })
+    .partial(),
+  session: z.object({ accessTtl: ttlString, refreshTtl: ttlString }).partial(),
+});
+
+export type MiddlewareSettings = z.infer<typeof middlewareSchema>;
+
+export interface ResolvedMiddleware {
+  logger: { enabled: boolean };
+  rateLimit: { enabled: boolean; perMinute: number; loginPerMinute: number };
+  securityHeaders: { enabled: boolean };
+  cors: { enabled: boolean; origins: string[] };
+  loginLockout: { enabled: boolean; maxAttempts: number; lockMinutes: number };
+  session: { accessTtl: string; refreshTtl: string };
+}
+
+export const DEFAULT_MIDDLEWARE: ResolvedMiddleware = {
+  logger: { enabled: true },
+  rateLimit: { enabled: true, perMinute: 100, loginPerMinute: 10 },
+  securityHeaders: { enabled: true },
+  cors: { enabled: false, origins: [] },
+  loginLockout: { enabled: true, maxAttempts: 5, lockMinutes: 15 },
+  session: { accessTtl: '15m', refreshTtl: '7d' },
+};
+
+/** Cấu hình middleware đầy đủ: mục thiếu hoặc không hợp lệ dùng mặc định (project cũ không có `middleware`). */
+export function resolveMiddleware(input: unknown): ResolvedMiddleware {
+  const resolved = structuredClone(DEFAULT_MIDDLEWARE);
+  const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
+  for (const key of Object.keys(resolved) as (keyof ResolvedMiddleware)[]) {
+    const parsed = middlewareSchema.shape[key].safeParse(record[key] ?? {});
+    if (parsed.success) Object.assign(resolved[key], parsed.data);
+  }
+  return resolved;
+}
 
 export const projectSchema = z.object({
   meta: z.object({
@@ -88,6 +189,8 @@ export const projectSchema = z.object({
   entities: z.array(entitySchema).default([]),
   // luôn chứa admin và user
   roles: z.array(z.string()).default(['admin', 'user']),
+  theme: themeSchema.partial().optional(),
+  middleware: middlewareSchema.partial().optional(),
   auth: z.object({ allowSelfRegister: z.boolean().default(false) }).default({ allowSelfRegister: false }),
   // permissions[entity][role] = "CRUD" | ...
   permissions: z.record(z.string(), z.record(z.string(), permissionString)).default({}),

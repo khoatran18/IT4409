@@ -34,7 +34,7 @@ describe('jsxTree', () => {
 describe('usedComponents', () => {
   it('liệt kê component không trùng, kể cả con, kèm Unsupported', () => {
     expect(
-      usedComponents([node('Card', {}, { children: [node('Table'), node('Table'), node('Chart')] }), node('Button')]),
+      usedComponents([node('Card', {}, { children: [node('Table'), node('Table'), node('Gauge')] }), node('Button')]),
     ).toEqual(['Button', 'Card', 'Table', 'Unsupported']);
   });
 });

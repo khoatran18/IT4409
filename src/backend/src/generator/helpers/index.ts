@@ -11,7 +11,26 @@ import {
   zodExpr,
 } from './field';
 import { pageComponents, pageJsx } from './jsx';
-import { workflowCode } from './workflow';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { serverWorkflowCode, workflowCode } from './workflow';
+
+/** Nội dung runtime workflow dùng chung (cùng file với `templates/frontend/src/workflows/runtime.ts.raw`), chép sang backend khi có hook. */
+let runtimeSource: string | undefined;
+const workflowRuntimeSource = (): string =>
+  (runtimeSource ??= readFileSync(
+    join(
+      __dirname,
+      '..',
+      '..',
+      'templates',
+      'frontend',
+      'src',
+      'workflows',
+      'runtime.ts.raw',
+    ),
+    'utf8',
+  ));
 
 export const helpers = {
   pascalCase,
@@ -21,6 +40,8 @@ export const helpers = {
   eq: (a: unknown, b: unknown) => a === b,
   /** `${NAME:-fallback}`; viết thẳng trong .hbs sẽ dính `}}}` của Handlebars */
   shellVar: (name: string, fallback: string) => `\${${name}:-${fallback}}`,
+  /** Nối danh sách bằng dấu phẩy, ví dụ danh sách origin CORS */
+  joinList: (list: unknown) => (Array.isArray(list) ? list.join(',') : ''),
   json,
   dotenv,
   zodExpr,
@@ -32,6 +53,11 @@ export const helpers = {
   pageJsx,
   pageComponents,
   workflowCode,
+  serverWorkflowCode,
+  workflowRuntimeSource,
+  /** Entity có hook phía server (dùng cho service sinh ra) */
+  hasHooks: (entity: { hooks?: Record<string, string> }) =>
+    Object.keys(entity.hooks ?? {}).length > 0,
 };
 
 export { prismaField };

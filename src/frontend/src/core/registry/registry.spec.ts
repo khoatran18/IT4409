@@ -2,9 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { defaultProps, list, missingRequired, register, resolveProps } from '.'
 
 describe('registry', () => {
-  it('đăng ký sẵn 11 component (Grid chưa có trong COMPONENT_REGISTRY của validator)', () => {
+  it('đăng ký sẵn 13 component', () => {
     expect(list().map((d) => d.type).sort()).toEqual(
-      ['Button', 'Card', 'Checkbox', 'Container', 'Form', 'Grid', 'Heading', 'Input', 'Select', 'Table', 'Text'],
+      ['Button', 'Card', 'Chart', 'Checkbox', 'Container', 'Form', 'Grid', 'Heading', 'Input', 'Select', 'Stat', 'Table', 'Text'],
     )
   })
 

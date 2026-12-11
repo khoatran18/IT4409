@@ -1,7 +1,9 @@
-import type {
-  PageContext,
-  ProjectSchema,
-  TemplateContext,
+import {
+  resolveMiddleware,
+  resolveTheme,
+  type PageContext,
+  type ProjectSchema,
+  type TemplateContext,
 } from '@codeflow/schema';
 import { dbProfiles, type DbEnv } from '../db-profiles';
 import { kebabCase, pascalCase } from '../helpers/case';
@@ -84,6 +86,7 @@ export function buildContext(
     title: page.title,
     componentName: pageComponentName(page.route, page.id),
     requireRole: page.requireRole,
+    events: page.events ?? {},
   }));
 
   const kebabName = kebabCase(schema.meta.name) || 'app';
@@ -97,6 +100,8 @@ export function buildContext(
     },
     db: { id: schema.meta.database },
     auth: { allowSelfRegister: schema.auth.allowSelfRegister },
+    theme: resolveTheme(schema.theme),
+    middleware: resolveMiddleware(schema.middleware),
     roles: schema.roles,
     entities: schema.entities.map((entity) => ({
       ...names[entity.name],
@@ -127,7 +132,15 @@ export function buildContext(
         };
       }),
       permissions: schema.permissions[entity.name] ?? {},
+      hooks: entity.hooks ?? {},
     })),
+    hooks: schema.entities.flatMap((entity) =>
+      Object.entries(entity.hooks ?? {}).map(([event, workflow]) => ({
+        entity: entity.name,
+        event,
+        workflow,
+      })),
+    ),
     pages,
     schema,
     deploy: buildDeploy(schema.meta.database, kebabName, deploy),

@@ -379,3 +379,341 @@ describe('Stat và bộ lọc cột của Table', () => {
     ]);
   });
 });
+
+describe('Chart', () => {
+  const withComponents = (
+    components: Array<{ id: string; type: string; props: object }>,
+  ) => {
+    const schema = clone(inventorySample);
+    schema.pages[0].components = components as never;
+    return schema;
+  };
+
+  it('chấp nhận Chart theo enum, boolean, date với metric count và sum', () => {
+    const schema = withComponents([
+      { id: 'a', type: 'Chart', props: { entity: 'Product', groupBy: 'category' } },
+      {
+        id: 'b',
+        type: 'Chart',
+        props: { entity: 'Product', groupBy: 'inStock', metric: 'sum', field: 'price', chartType: 'pie' },
+      },
+      {
+        id: 'c',
+        type: 'Chart',
+        props: { entity: 'Product', groupBy: 'releasedAt', chartType: 'line', filterField: 'category', filterValue: 'Food' },
+      },
+    ]);
+    expect(errorsOf(schema)).toEqual([]);
+  });
+
+  it('Chart: thiếu entity/groupBy, field gom nhóm sai, chartType lạ, metric thiếu field số', () => {
+    const schema = withComponents([
+      { id: 'a', type: 'Chart', props: {} },
+      { id: 'b', type: 'Chart', props: { entity: 'Product' } },
+      { id: 'c', type: 'Chart', props: { entity: 'Product', groupBy: 'nope' } },
+      { id: 'd', type: 'Chart', props: { entity: 'Product', groupBy: 'price' } },
+      { id: 'e', type: 'Chart', props: { entity: 'Product', groupBy: 'description' } },
+      { id: 'f', type: 'Chart', props: { entity: 'Product', groupBy: 'category', chartType: 'radar' } },
+      { id: 'g', type: 'Chart', props: { entity: 'Product', groupBy: 'category', metric: 'sum' } },
+      { id: 'h', type: 'Chart', props: { entity: 'Product', groupBy: 'category', metric: 'avg', field: 'name' } },
+    ]);
+    expectErrors(schema, [
+      { path: 'pages[0].components[0].props.entity', code: 'REQUIRED' },
+      { path: 'pages[0].components[0].props.groupBy', code: 'REQUIRED' },
+      { path: 'pages[0].components[1].props.groupBy', code: 'REQUIRED' },
+      { path: 'pages[0].components[2].props.groupBy', code: 'UNKNOWN_REF' },
+      { path: 'pages[0].components[3].props.groupBy', code: 'INVALID' },
+      { path: 'pages[0].components[4].props.groupBy', code: 'INVALID' },
+      { path: 'pages[0].components[5].props.chartType', code: 'INVALID' },
+      { path: 'pages[0].components[6].props.field', code: 'REQUIRED' },
+      { path: 'pages[0].components[7].props.field', code: 'INVALID' },
+    ]);
+  });
+
+  it('Chart theo field ref được chấp nhận', () => {
+    const schema = clone(shopSample);
+    schema.pages = [
+      {
+        id: 'p',
+        route: '/x',
+        title: 'X',
+        requireRole: [],
+        components: [
+          { id: 'c', type: 'Chart', props: { entity: 'Order', groupBy: 'customer', metric: 'sum', field: 'total' } },
+        ],
+      },
+    ];
+    expect(errorsOf(schema)).toEqual([]);
+  });
+});
+
+describe('sự kiện của trang (onLoad)', () => {
+  it('chấp nhận onLoad trỏ tới workflow có thật', () => {
+    const schema = clone(inventorySample);
+    schema.pages[0].events = { onLoad: 'go-new-product' };
+    expect(errorsOf(schema)).toEqual([]);
+  });
+
+  it('báo lỗi workflow không tồn tại và sự kiện không hỗ trợ', () => {
+    const schema = clone(inventorySample);
+    schema.pages[0].events = { onLoad: 'ghost', onClick: 'go-new-product' };
+    expectErrors(schema, [
+      { path: 'pages[0].events.onLoad', code: 'UNKNOWN_REF' },
+      { path: 'pages[0].events.onClick', code: 'INVALID' },
+    ]);
+  });
+});
+
+describe('workflow: node mới và nội suy', () => {
+  const withWorkflow = (nodes: ProjectSchema['workflows'][number]['nodes'], edges: ProjectSchema['workflows'][number]['edges'] = []) => {
+    const schema = clone(inventorySample);
+    // bỏ component đang gắn workflow mẫu để chỉ còn workflow đang kiểm tra
+    for (const page of schema.pages) {
+      page.components = [];
+      delete page.events;
+    }
+    // bỏ hook của entity mẫu để chỉ còn workflow đang kiểm tra
+    for (const entity of schema.entities) delete entity.hooks;
+    schema.workflows = [{ id: 'wf', nodes, edges }];
+    return schema;
+  };
+
+  it('chấp nhận workflow dùng đủ loại node', () => {
+    const schema = withWorkflow(
+      [
+        { id: 'l', type: 'callApi', config: { entity: 'Product', op: 'list', saveAs: 'all' } },
+        { id: 'f', type: 'forEach', config: { list: 'result' } },
+        { id: 'c', type: 'condition', config: { source: 'item', field: 'quantity', operator: 'lt', value: '5' } },
+        { id: 's', type: 'setVariable', config: { name: 'low', mode: 'append', value: '{{item.name}}' } },
+        { id: 'q', type: 'confirm', config: { text: 'Có {{vars.low.length}} sản phẩm sắp hết, tiếp tục?' } },
+        { id: 'w', type: 'delay', config: { ms: 100 } },
+        { id: 'm', type: 'showMessage', config: { text: 'Sắp hết: {{vars.low}}' } },
+        { id: 'n', type: 'navigate', config: { to: '/products' } },
+        { id: 'u', type: 'callApi', config: { entity: 'Product', op: 'create', payload: ['name=A', 'quantity=5', 'inStock=true'] } },
+      ],
+      [
+        { from: 'l', to: 'f' },
+        { from: 'f', to: 'c', branch: 'body' },
+        { from: 'c', to: 's', branch: 'true' },
+        { from: 'f', to: 'q', branch: 'done' },
+        { from: 'q', to: 'w', branch: 'true' },
+        { from: 'w', to: 'm' },
+        { from: 'm', to: 'u' },
+        { from: 'q', to: 'n', branch: 'false' },
+      ],
+    );
+    expect(errorsOf(schema)).toEqual([]);
+  });
+
+  it('callApi: entity lạ, op/idSource lạ, saveAs sai, payload sai cú pháp/field lạ/trùng', () => {
+    const schema = withWorkflow([
+      { id: 'a', type: 'callApi', config: { entity: 'Ghost', op: 'list' } },
+      { id: 'b', type: 'callApi', config: { op: 'create' } },
+      { id: 'c', type: 'callApi', config: { entity: 'Product', op: 'drop', idSource: 'cookie', saveAs: '1x' } },
+      { id: 'd', type: 'callApi', config: { entity: 'Product', op: 'create', payload: ['name', 'zzz=1', 'price=1', 'price=2'] } },
+    ]);
+    expectErrors(schema, [
+      { path: 'workflows[0].nodes[0].config.entity', code: 'UNKNOWN_REF' },
+      { path: 'workflows[0].nodes[1].config.entity', code: 'REQUIRED' },
+      { path: 'workflows[0].nodes[2].config.op', code: 'INVALID' },
+      { path: 'workflows[0].nodes[2].config.idSource', code: 'INVALID' },
+      { path: 'workflows[0].nodes[2].config.saveAs', code: 'INVALID' },
+      { path: 'workflows[0].nodes[3].config.payload', code: 'INVALID' },
+      { path: 'workflows[0].nodes[3].config.payload', code: 'UNKNOWN_REF' },
+      { path: 'workflows[0].nodes[3].config.payload', code: 'DUPLICATE' },
+    ]);
+  });
+
+  it('payload của field ref dùng tên <field>Id', () => {
+    const schema = clone(shopSample);
+    schema.workflows = [
+      {
+        id: 'wf',
+        nodes: [
+          { id: 'a', type: 'callApi', config: { entity: 'Order', op: 'create', payload: ['customerId={{values.c}}', 'total=5'] } },
+          { id: 'b', type: 'callApi', config: { entity: 'Order', op: 'create', payload: ['customer={{values.c}}'] } },
+        ],
+        edges: [{ from: 'a', to: 'b' }],
+      },
+    ];
+    expectErrors(schema, [{ path: 'workflows[0].nodes[1].config.payload', code: 'UNKNOWN_REF' }]);
+  });
+
+  it('cấu hình node mới sai: confirm, setVariable, delay, forEach, condition, showMessage', () => {
+    const schema = withWorkflow([
+      { id: 'a', type: 'confirm', config: {} },
+      { id: 'b', type: 'setVariable', config: { name: '1x', mode: 'multiply' } },
+      { id: 'c', type: 'setVariable', config: {} },
+      { id: 'd', type: 'delay', config: { ms: 99999 } },
+      { id: 'e', type: 'delay', config: {} },
+      { id: 'f', type: 'forEach', config: { list: 'foo.bar' } },
+      { id: 'g', type: 'condition', config: { source: 'cookies', operator: 'regex', value: 'x' } },
+      { id: 'h', type: 'showMessage', config: { kind: 'fatal' } },
+    ]);
+    expectErrors(schema, [
+      { path: 'workflows[0].nodes[0].config.text', code: 'REQUIRED' },
+      { path: 'workflows[0].nodes[1].config.name', code: 'INVALID' },
+      { path: 'workflows[0].nodes[1].config.mode', code: 'INVALID' },
+      { path: 'workflows[0].nodes[2].config.name', code: 'REQUIRED' },
+      { path: 'workflows[0].nodes[3].config.ms', code: 'INVALID' },
+      { path: 'workflows[0].nodes[4].config.ms', code: 'INVALID' },
+      { path: 'workflows[0].nodes[5].config.list', code: 'INVALID' },
+      { path: 'workflows[0].nodes[6].config.source', code: 'INVALID' },
+      { path: 'workflows[0].nodes[6].config.operator', code: 'INVALID' },
+      { path: 'workflows[0].nodes[7].config.text', code: 'REQUIRED' },
+      { path: 'workflows[0].nodes[7].config.kind', code: 'INVALID' },
+    ]);
+  });
+
+  it('nhánh của cạnh phải hợp lệ với loại node', () => {
+    const schema = withWorkflow(
+      [
+        { id: 'c', type: 'condition', config: { field: 'a', operator: 'eq', value: '1' } },
+        { id: 'f', type: 'forEach', config: {} },
+        { id: 'q', type: 'confirm', config: { text: '?' } },
+        { id: 'm', type: 'showMessage', config: { text: 'x' } },
+        { id: 'n', type: 'showMessage', config: { text: 'y' } },
+      ],
+      [
+        { from: 'c', to: 'm', branch: 'body' },
+        { from: 'f', to: 'm', branch: 'true' },
+        { from: 'q', to: 'n' },
+        { from: 'm', to: 'n', branch: 'true' },
+      ],
+    );
+    expectErrors(schema, [
+      { path: 'workflows[0].edges[0].branch', code: 'INVALID' },
+      { path: 'workflows[0].edges[1].branch', code: 'INVALID' },
+      { path: 'workflows[0].edges[2].branch', code: 'INVALID' },
+      { path: 'workflows[0].edges[3].branch', code: 'INVALID' },
+    ]);
+  });
+
+  it('{{...}}: gốc lạ, item/index ngoài vòng lặp, biến chưa gán', () => {
+    const schema = withWorkflow(
+      [
+        { id: 'a', type: 'showMessage', config: { text: 'Chào {{user.name}}' } },
+        { id: 'b', type: 'showMessage', config: { text: '{{item.name}} {{index}}' } },
+        { id: 'c', type: 'showMessage', config: { text: 'Còn {{vars.missing}}' } },
+        { id: 'd', type: 'setVariable', config: { name: 'ok', value: '1' } },
+        { id: 'e', type: 'showMessage', config: { text: '{{vars.ok}} {{values.x}} {{result}} {{params.id}}' } },
+      ],
+      [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }],
+    );
+    expectErrors(schema, [
+      { path: 'workflows[0].nodes[0].config.text', code: 'INVALID' },
+      { path: 'workflows[0].nodes[1].config.text', code: 'INVALID' },
+      { path: 'workflows[0].nodes[1].config.text', code: 'INVALID' },
+      { path: 'workflows[0].nodes[2].config.text', code: 'UNKNOWN_REF' },
+    ]);
+  });
+
+  it('item hợp lệ trong body của For each lồng nhau', () => {
+    const schema = withWorkflow(
+      [
+        { id: 'f1', type: 'forEach', config: { list: 'values.a' } },
+        { id: 'f2', type: 'forEach', config: { list: 'item.children' } },
+        { id: 'm', type: 'showMessage', config: { text: '{{item}} {{index}}' } },
+      ],
+      [{ from: 'f1', to: 'f2', branch: 'body' }, { from: 'f2', to: 'm', branch: 'body' }],
+    );
+    expect(errorsOf(schema)).toEqual([]);
+  });
+});
+
+describe('hook phía server của entity', () => {
+  const withHook = (
+    hooks: Record<string, string>,
+    workflows: ProjectSchema['workflows'],
+  ) => {
+    const schema = clone(inventorySample);
+    // bỏ sự kiện giao diện đang dùng workflow mẫu để chỉ còn workflow đang kiểm tra
+    for (const page of schema.pages) {
+      page.components = [];
+      delete page.events;
+    }
+    schema.workflows = workflows;
+    schema.entities[0].hooks = hooks;
+    return schema;
+  };
+  const server = (id: string): ProjectSchema['workflows'][number] => ({
+    id,
+    nodes: [
+      { id: 'a', type: 'condition', config: { field: 'quantity', operator: 'lt', value: '5' } },
+      { id: 'b', type: 'callApi', config: { entity: 'Category', op: 'create', payload: ['title=Sắp hết {{values.name}}'] } },
+    ],
+    edges: [{ from: 'a', to: 'b', branch: 'true' }],
+  });
+
+  it('chấp nhận hook dùng node chạy được ở server', () => {
+    const schema = withHook({ afterCreate: 'low', afterUpdate: 'low' }, [server('low')]);
+    expect(errorsOf(schema)).toEqual([]);
+  });
+
+  it('hook dùng For each và Set variable với item/vars hợp lệ', () => {
+    const schema = withHook({ afterDelete: 'sweep' }, [
+      {
+        id: 'sweep',
+        nodes: [
+          { id: 'l', type: 'callApi', config: { entity: 'Category', op: 'list' } },
+          { id: 'f', type: 'forEach', config: {} },
+          { id: 's', type: 'setVariable', config: { name: 'n', mode: 'add', value: '1' } },
+          { id: 'u', type: 'callApi', config: { entity: 'Category', op: 'update', idSource: 'item', payload: ['title={{values.name}} #{{vars.n}}'] } },
+        ],
+        edges: [
+          { from: 'l', to: 'f' },
+          { from: 'f', to: 's', branch: 'body' },
+          { from: 's', to: 'u' },
+        ],
+      },
+    ]);
+    expect(errorsOf(schema)).toEqual([]);
+  });
+
+  it('sự kiện lạ, workflow không tồn tại', () => {
+    const schema = withHook({ afterUpdate: 'ghost', onCreate: 'low' }, [server('low')]);
+    expectErrors(schema, [
+      { path: 'entities[0].hooks.afterUpdate', code: 'UNKNOWN_REF' },
+      { path: 'entities[0].hooks.onCreate', code: 'INVALID' },
+    ]);
+  });
+
+  it('node chỉ chạy ở trình duyệt bị chặn (Navigate, Show message, Confirm, Delay)', () => {
+    const schema = withHook({ afterCreate: 'ui' }, [
+      {
+        id: 'ui',
+        nodes: [
+          { id: 'a', type: 'navigate', config: { to: '/products' } },
+          { id: 'b', type: 'showMessage', config: { text: 'x' } },
+          { id: 'c', type: 'confirm', config: { text: '?' } },
+          { id: 'd', type: 'delay', config: { ms: 1 } },
+        ],
+        edges: [],
+      },
+    ]);
+    expectErrors(schema, [
+      { path: 'workflows[0].nodes[0].type', code: 'INVALID' },
+      { path: 'workflows[0].nodes[1].type', code: 'INVALID' },
+      { path: 'workflows[0].nodes[2].type', code: 'INVALID' },
+      { path: 'workflows[0].nodes[3].type', code: 'INVALID' },
+    ]);
+  });
+
+  it('workflow hook không được dùng chung với sự kiện giao diện', () => {
+    const schema = withHook({ afterCreate: 'low' }, [server('low')]);
+    schema.pages[0].events = { onLoad: 'low' };
+    expectErrors(schema, [{ path: 'entities[0].hooks.afterCreate', code: 'INVALID' }]);
+    const viaComponent = withHook({ afterCreate: 'low' }, [server('low')]);
+    viaComponent.pages[0].components = [
+      { id: 'b', type: 'Button', props: {}, events: { onClick: 'low' } },
+    ];
+    expectErrors(viaComponent, [{ path: 'entities[0].hooks.afterCreate', code: 'INVALID' }]);
+  });
+
+  it('một workflow dùng cho nhiều sự kiện chỉ báo lỗi node một lần', () => {
+    const schema = withHook({ afterCreate: 'ui', afterUpdate: 'ui' }, [
+      { id: 'ui', nodes: [{ id: 'a', type: 'navigate', config: { to: '/x' } }], edges: [] },
+    ]);
+    expectErrors(schema, [{ path: 'workflows[0].nodes[0].type', code: 'INVALID' }]);
+  });
+});

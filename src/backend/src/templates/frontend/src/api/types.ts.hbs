@@ -14,6 +14,21 @@ export interface StatsParams {
   filter?: Record<string, unknown>
 }
 
+export interface GroupStatsParams {
+  /** Field gom nhóm: enum, ref, boolean, string hoặc date (gom theo tháng) */
+  by: string
+  metric?: 'count' | 'sum' | 'avg' | 'min' | 'max'
+  field?: string
+  filter?: Record<string, unknown>
+}
+
+/** Một nhóm của thống kê theo nhóm; `key` là null với bản ghi để trống */
+export interface GroupStat {
+  key: string | null
+  label: string
+  value: number | null
+}
+
 export interface ListMeta {
   page: number
   pageSize: number

@@ -192,6 +192,19 @@ function Preview({ node }: { node: ComponentNode }) {
           </div>
         </DropZone>
       )
+    case 'Stat':
+      return (
+        <div className="pv-placeholder">
+          Stat: {String(props.metric ?? 'count')} {String(props.field ?? '')} của {String(props.entity ?? '(chưa chọn entity)')}
+        </div>
+      )
+    case 'Chart':
+      return (
+        <div className="pv-placeholder">
+          Chart {String(props.chartType ?? 'bar')}: {String(props.metric ?? 'count')} {String(props.entity ?? '(chưa chọn entity)')} theo{' '}
+          {String(props.groupBy ?? '(chưa chọn field)')}
+        </div>
+      )
     default:
       return <span className="hint">{node.type}</span>
   }

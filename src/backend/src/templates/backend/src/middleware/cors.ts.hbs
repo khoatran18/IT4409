@@ -1,0 +1,27 @@
+{{#if middleware.cors.enabled}}
+import type { NextFunction, Request, Response } from 'express';
+import { env } from '../config/env';
+
+const allowed = new Set(
+  env.CORS_ORIGIN.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
+
+/** Chỉ origin nằm trong CORS_ORIGIN được phép gọi API từ trình duyệt; origin khác không nhận header CORS */
+export function cors(req: Request, res: Response, next: NextFunction) {
+  const origin = req.get('Origin');
+  if (origin && allowed.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Max-Age', '600');
+      res.status(204).end();
+      return;
+    }
+  }
+  next();
+}
+{{/if}}

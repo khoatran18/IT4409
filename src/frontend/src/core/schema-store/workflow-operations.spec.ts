@@ -6,12 +6,14 @@ import {
   connect,
   disconnect,
   executionOrder,
+  hookUsage,
   removeNode,
   removeWorkflow,
   routeChoices,
   setEvent,
   startNodes,
   updateNodeConfig,
+  usedByUi,
   validateWorkflow,
 } from './workflow-operations'
 
@@ -106,7 +108,7 @@ describe('connect / disconnect', () => {
     expect(a.error).toBeUndefined()
     expect(a.project.workflows[0].edges).toEqual([{ from: 'n1', to: 'n2' }])
     expect(connect(a.project, 'wf1', 'n2', 'n3').error).toMatch(/nhánh/)
-    expect(connect(a.project, 'wf1', 'n1', 'n3', 'true').error).toMatch(/Condition/)
+    expect(connect(a.project, 'wf1', 'n1', 'n3', 'true').error).toMatch(/không có nhánh/)
     expect(connect(a.project, 'wf1', 'n2', 'n3', 'true').project.workflows[0].edges).toContainEqual({ from: 'n2', to: 'n3', branch: 'true' })
   })
 
@@ -174,7 +176,7 @@ describe('validateWorkflow', () => {
     wf.edges = [{ from: 'n1', to: 'n2' }]
     expect(messages({ ...wf, nodes: wf.nodes.slice(0, 2) })).toContain('n2: Condition cần ít nhất một nhánh')
     wf.edges = [{ from: 'n1', to: 'n2' }, { from: 'n2', to: 'n3' }]
-    expect(messages({ ...wf, nodes: wf.nodes.slice(0, 3) })).toContain('n2: cạnh ra của Condition thiếu nhánh')
+    expect(messages({ ...wf, nodes: wf.nodes.slice(0, 3) })).toContain('n2: cạnh ra của Condition thiếu nhánh hoặc sai nhánh')
   })
 
   it('node thường chỉ một cạnh ra, một cạnh vào', () => {
@@ -220,5 +222,186 @@ describe('routeChoices', () => {
   it('gồm route trang tùy biến và trang entity, không trùng', () => {
     const project = { ...projectWithButton(), entities: [{ name: 'Category', ownerOnly: false, fields: [] }] }
     expect(routeChoices(project)).toEqual(['/', '/categories', '/categories/new'])
+  })
+})
+
+describe('node mới: Confirm, Set variable, Delay, For each', () => {
+  const wf = (nodes: Workflow['nodes'], edges: Workflow['edges'] = []): Workflow => ({ id: 'wf1', nodes, edges })
+  const withWf = (workflow: Workflow): ProjectSchema => ({ ...projectWithButton(), workflows: [workflow] })
+  const messages = (workflow: Workflow) => validateWorkflow(workflow, withWf(workflow)).map((i) => i.message)
+
+  it('addNode cấp config mặc định cho từng loại node mới', () => {
+    let project = addWorkflow(createEmptyProject('t')).project
+    const add = (type: string) => {
+      const result = addNode(project, 'wf1', type)
+      project = result.project
+      return project.workflows[0].nodes.find((n) => n.id === result.id)!
+    }
+    expect(add('confirm').config).toEqual({ text: 'Bạn chắc chắn chứ?' })
+    expect(add('setVariable').config).toEqual({ mode: 'set' })
+    expect(add('delay').config).toEqual({ ms: 500 })
+    expect(add('forEach').config).toEqual({ list: 'result' })
+  })
+
+  it('Confirm nối nhánh true/false, không nhận nhánh body/done', () => {
+    const base = withWf(wf([{ id: 'n1', type: 'confirm', config: { text: 'ok?' } }, { id: 'n2', type: 'showMessage', config: { text: 'x' } }]))
+    expect(connect(base, 'wf1', 'n1', 'n2', 'true').error).toBeUndefined()
+    expect(connect(base, 'wf1', 'n1', 'n2', 'body').error).toMatch(/Có, Không/)
+    expect(connect(base, 'wf1', 'n1', 'n2').error).toMatch(/nhánh/)
+  })
+
+  it('For each nối nhánh body và done; nhánh true bị từ chối', () => {
+    const base = withWf(wf([{ id: 'n1', type: 'forEach', config: {} }, { id: 'n2', type: 'showMessage', config: { text: 'x' } }, { id: 'n3', type: 'showMessage', config: { text: 'y' } }]))
+    const a = connect(base, 'wf1', 'n1', 'n2', 'body')
+    const b = connect(a.project, 'wf1', 'n1', 'n3', 'done')
+    expect(b.project.workflows[0].edges).toEqual([
+      { from: 'n1', to: 'n2', branch: 'body' },
+      { from: 'n1', to: 'n3', branch: 'done' },
+    ])
+    expect(connect(base, 'wf1', 'n1', 'n2', 'true').error).toMatch(/Lặp, Xong/)
+  })
+
+  it('executionOrder đi body trước done, true trước false', () => {
+    const workflow = wf(
+      [
+        { id: 'n1', type: 'forEach', config: {} },
+        { id: 'n2', type: 'showMessage', config: { text: 'b' } },
+        { id: 'n3', type: 'showMessage', config: { text: 'd' } },
+      ],
+      [{ from: 'n1', to: 'n3', branch: 'done' }, { from: 'n1', to: 'n2', branch: 'body' }],
+    )
+    expect(executionOrder(workflow)).toEqual(['n1', 'n2', 'n3'])
+  })
+
+  it('validate: For each cần ít nhất một nhánh và nhánh phải hợp lệ', () => {
+    const nodes: Workflow['nodes'] = [{ id: 'n1', type: 'forEach', config: { list: 'result' } }, { id: 'n2', type: 'showMessage', config: { text: 'x' } }]
+    expect(messages(wf(nodes))).toContain('n1: For each cần ít nhất một nhánh')
+    expect(messages(wf(nodes, [{ from: 'n1', to: 'n2', branch: 'true' }]))).toContain('n1: cạnh ra của For each thiếu nhánh hoặc sai nhánh')
+    expect(messages(wf(nodes, [{ from: 'n1', to: 'n2', branch: 'body' }]))).toEqual([])
+  })
+
+  it('validate: cấu hình từng node mới', () => {
+    const bad = wf([
+      { id: 'a', type: 'setVariable', config: { name: '1x', value: 'v' } },
+      { id: 'b', type: 'forEach', config: { list: 'foo.bar' } },
+      { id: 'c', type: 'delay', config: {} },
+      { id: 'd', type: 'confirm', config: { text: '' } },
+    ])
+    const list = messages(bad)
+    expect(list.some((m) => m.startsWith('a: name'))).toBe(true)
+    expect(list.some((m) => m.startsWith('b: list') || m.includes('{{foo.bar}}'))).toBe(true)
+    expect(list.some((m) => m.startsWith('d: text'))).toBe(true)
+  })
+
+  it('validate: {{...}} phải có gốc hợp lệ', () => {
+    const workflow = wf([{ id: 'n1', type: 'showMessage', config: { text: 'Chào {{user.name}} {{values.name}}' } }])
+    expect(messages(workflow)).toEqual(['n1: {{user.name}} không hợp lệ, gốc phải là values, params, result, vars, item, index'])
+  })
+
+  it('validate: item và index chỉ dùng được trong nhánh body của For each', () => {
+    const nodes: Workflow['nodes'] = [
+      { id: 'f', type: 'forEach', config: {} },
+      { id: 'in', type: 'showMessage', config: { text: '{{item.name}} #{{index}}' } },
+      { id: 'out', type: 'showMessage', config: { text: '{{item.name}}' } },
+    ]
+    const edges: Workflow['edges'] = [{ from: 'f', to: 'in', branch: 'body' }, { from: 'f', to: 'out', branch: 'done' }]
+    expect(messages(wf(nodes, edges))).toEqual(['out: {{item.name}} chỉ dùng được trong nhánh "Lặp" của For each'])
+  })
+
+  it('validate: {{vars.x}} cần node gán x (Set variable hoặc saveAs)', () => {
+    const use: Workflow['nodes'][number] = { id: 'u', type: 'showMessage', config: { text: 'Tổng {{vars.total}}' } }
+    expect(messages(wf([use]))).toEqual(['u: biến "total" chưa được gán (dùng Set variable hoặc "saveAs" của Call API)'])
+    const withSet = wf([{ id: 's', type: 'setVariable', config: { name: 'total', value: '1' } }, use], [{ from: 's', to: 'u' }])
+    expect(messages(withSet)).toEqual([])
+    const withSave = wf([{ id: 's', type: 'callApi', config: { entity: 'Product', op: 'list', saveAs: 'total' } }, use], [{ from: 's', to: 'u' }])
+    expect(messages(withSave)).toEqual([])
+  })
+
+  it('validate: Condition nguồn values/params bắt buộc field; nguồn item/result thì không', () => {
+    const cond = (source: string, field?: string): Workflow =>
+      wf([{ id: 'c', type: 'condition', config: { source, ...(field ? { field } : {}), operator: 'empty' } }, { id: 'x', type: 'showMessage', config: { text: 't' } }], [{ from: 'c', to: 'x', branch: 'true' }])
+    expect(messages(cond('values'))).toContain('c: field - Bắt buộc')
+    expect(messages(cond('result'))).toEqual([])
+  })
+
+  it('removeWorkflow gỡ sự kiện onLoad của trang', () => {
+    const base = withWf(wf([]))
+    const project = removeWorkflow({ ...base, pages: [{ ...base.pages[0], events: { onLoad: 'wf1' } }] }, 'wf1')
+    expect(project.pages[0].events).toBeUndefined()
+  })
+})
+
+describe('hook phía server', () => {
+  const serverFlow = (): Workflow => ({
+    id: 'wf1',
+    nodes: [
+      { id: 'a', type: 'condition', config: { field: 'quantity', operator: 'lt', value: '5' } },
+      { id: 'b', type: 'callApi', config: { entity: 'Product', op: 'create', payload: ['name={{values.name}}'] } },
+    ],
+    edges: [{ from: 'a', to: 'b', branch: 'true' }],
+  })
+  const hooked = (workflow: Workflow, events: Record<string, string> = { afterCreate: workflow.id }): ProjectSchema => {
+    const base = projectWithButton()
+    return {
+      ...base,
+      pages: base.pages.map((p) => ({ ...p, components: [] })),
+      entities: base.entities.map((e, i) => (i === 0 ? { ...e, hooks: events } : e)),
+      workflows: [workflow],
+    }
+  }
+  const messages = (workflow: Workflow, project: ProjectSchema) => validateWorkflow(workflow, project).map((i) => i.message)
+
+  it('hookUsage liệt kê entity và sự kiện đang dùng workflow', () => {
+    const project = hooked(serverFlow(), { afterCreate: 'wf1', afterUpdate: 'wf1', afterDelete: 'other' })
+    expect(hookUsage(project, 'wf1')).toEqual([
+      { entity: 'Product', event: 'afterCreate' },
+      { entity: 'Product', event: 'afterUpdate' },
+    ])
+    expect(hookUsage(project, 'none')).toEqual([])
+  })
+
+  it('workflow hook chỉ gồm node chạy được ở server thì hợp lệ', () => {
+    const wf = serverFlow()
+    expect(messages(wf, hooked(wf))).toEqual([])
+  })
+
+  it('node chỉ chạy ở trình duyệt bị báo lỗi kèm nơi dùng hook', () => {
+    const wf: Workflow = {
+      id: 'wf1',
+      nodes: [
+        { id: 'a', type: 'navigate', config: { to: '/products' } },
+        { id: 'b', type: 'showMessage', config: { text: 'x' } },
+        { id: 'c', type: 'delay', config: { ms: 1 } },
+        { id: 'd', type: 'confirm', config: { text: '?' } },
+      ],
+      edges: [],
+    }
+    const list = messages(wf, hooked(wf))
+    expect(list.filter((m) => m.includes('chỉ chạy được ở trình duyệt'))).toHaveLength(4)
+    expect(list.some((m) => m.includes('Product.afterCreate'))).toBe(true)
+    // không phải hook thì các node đó hợp lệ
+    const plain = { ...hooked(wf), entities: projectWithButton().entities }
+    expect(messages(wf, plain).filter((m) => m.includes('chỉ chạy được ở trình duyệt'))).toEqual([])
+  })
+
+  it('usedByUi: sự kiện của component (kể cả lồng nhau) và của trang', () => {
+    const base = projectWithButton()
+    expect(usedByUi(base, 'wf1')).toBe(true)
+    expect(usedByUi(base, 'other')).toBe(false)
+    const onLoad = { ...base, pages: base.pages.map((p) => ({ ...p, components: [], events: { onLoad: 'wf9' } })) }
+    expect(usedByUi(onLoad, 'wf9')).toBe(true)
+  })
+
+  it('workflow vừa là hook vừa gắn sự kiện giao diện bị báo lỗi', () => {
+    const wf = serverFlow()
+    const project = { ...hooked(wf), pages: projectWithButton().pages }
+    expect(messages(wf, project).some((m) => m.includes('tách thành hai workflow'))).toBe(true)
+  })
+
+  it('removeWorkflow gỡ hook đang dùng workflow, giữ hook khác', () => {
+    const project = removeWorkflow(hooked(serverFlow(), { afterCreate: 'wf1', afterDelete: 'keep' }), 'wf1')
+    expect(project.entities[0].hooks).toEqual({ afterDelete: 'keep' })
+    const only = removeWorkflow(hooked(serverFlow()), 'wf1')
+    expect('hooks' in only.entities[0]).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 import type { {{entity.pascal}}, {{entity.pascal}}Input } from '../types/{{entity.kebab}}'
 import { api } from './client'
-import type { ListParams, ListResult, StatsParams } from './types'
+import type { GroupStat, GroupStatsParams, ListParams, ListResult, StatsParams } from './types'
 
 const BASE = '/{{entity.pluralKebab}}'
 
@@ -14,6 +14,12 @@ export const {{entity.camel}}Api = {
   async stats(params: StatsParams): Promise<number | null> {
     const res = await api.get<{ data: { value: number | null } }>(`${BASE}/stats`, { params })
     return res.data.data.value
+  },
+
+  /** Thống kê theo nhóm (biểu đồ); tối đa 50 nhóm */
+  async statsBy(params: GroupStatsParams): Promise<GroupStat[]> {
+    const res = await api.get<{ data: GroupStat[] }>(`${BASE}/stats/group`, { params })
+    return res.data.data
   },
 
   async get(id: string): Promise<{{entity.pascal}}> {

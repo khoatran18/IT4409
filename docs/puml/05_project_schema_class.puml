@@ -5,6 +5,8 @@ hide empty members
 
 class ProjectSchema {
   roles : string[]   <<luôn có admin, user>>
+  theme? : {accent, radius}
+  middleware? : logger · rateLimit · securityHeaders\n· cors · loginLockout
   permissions : Record<entity, Record<role, "CRUD">>
 }
 class Meta {
@@ -19,6 +21,7 @@ class Entity {
   name : identifier
   ownerOnly : boolean
   displayField? : string
+  hooks? : afterCreate|afterUpdate|afterDelete → workflowId
 }
 class Field {
   name : identifier
@@ -32,10 +35,11 @@ class Page {
   route : "/..."
   title
   requireRole : string[]
+  events? : onLoad → workflowId
 }
 class ComponentNode {
   id
-  type : Text|Heading|Button|Input|Select|Checkbox|\nContainer|Card|Table|Form|Grid|Stat
+  type : Text|Heading|Button|Input|Select|Checkbox|\nContainer|Card|Table|Form|Grid|Stat|Chart
   props : Record
   events? : Record<event, workflowId>
 }
@@ -44,13 +48,13 @@ class Workflow {
 }
 class WorkflowNode {
   id
-  type : callApi|condition|navigate|showMessage
+  type : callApi|condition|navigate|showMessage|\nconfirm|setVariable|delay|forEach
   config : Record
 }
 class WorkflowEdge {
   from
   to
-  branch? : true|false
+  branch? : true|false|body|done
 }
 
 ProjectSchema *-- Meta
@@ -63,6 +67,8 @@ Field ..> Entity : ref (n-1)
 Page *-- "0..*" ComponentNode
 ComponentNode *-- "0..*" ComponentNode : children
 ComponentNode ..> Workflow : events
+Page ..> Workflow : events (onLoad)
+Entity ..> Workflow : hooks (chạy trên server)
 Workflow *-- "1..*" WorkflowNode
 Workflow *-- "0..*" WorkflowEdge
 @enduml

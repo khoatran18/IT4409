@@ -1,29 +1,61 @@
+/*
+ * Design tokens - bảng màu "Ember": nền trung tính ấm + một màu nhấn cam đất.
+ * --bg là bề mặt (thẻ, header), --bg-subtle là nền trang. Chế độ tối: bề mặt sáng hơn nền (elevation).
+ */
 :root {
-  --text: #3b3744;
-  --text-h: #08060d;
-  --bg: #fff;
-  --bg-subtle: #f7f6f8;
-  --border: #e5e4e7;
-  --accent: #6d28d9;
-  --accent-contrast: #fff;
-  --danger: #b91c1c;
+  --text: #3d362e;
+  --text-h: #1a1511;
+  --text-muted: #6b6155;
+  --bg: #ffffff;
+  --bg-subtle: #f4efe8;
+  --bg-hover: #ece5da;
+  --code-bg: #ebe4d9;
+  --border: #d9d0c3;
+  --border-strong: #c4b9a9;
+  --accent: #c4501b;
+  --accent-hover: #a84214;
+  --accent-bg: #fbe6d8;
+  --accent-contrast: #ffffff;
+  --danger: #b3261e;
+  --danger-bg: #fbe9e7;
+  --success: #2e7d4f;
 
-  font: 16px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --shadow-sm: 0 1px 2px rgb(60 40 20 / 8%);
+  --shadow-md: 0 4px 14px rgb(60 40 20 / 12%);
+  --focus-ring: 0 0 0 3px rgb(196 80 27 / 25%);
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  font: 14px/1.5 Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
-  background: var(--bg);
+  background: var(--bg-subtle);
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #c9c5d1;
-    --text-h: #f4f3f6;
-    --bg: #16141a;
-    --bg-subtle: #1e1b24;
-    --border: #322e3b;
-    --accent: #a78bfa;
-    --accent-contrast: #16141a;
-    --danger: #f87171;
-  }
+/* Chế độ tối do JS gắn `data-theme` (xem shared/theme.ts; mặc định theo hệ thống). */
+:root[data-theme='dark'] {
+  --text: #ddd5ca;
+  --text-h: #f8f3ec;
+  --text-muted: #a69c8f;
+  --bg: #322e29;
+  --bg-subtle: #26231f;
+  --bg-hover: #3d3832;
+  --code-bg: #2b2824;
+  --border: #463f38;
+  --border-strong: #5a5148;
+  --accent: #f08a55;
+  --accent-hover: #f6a075;
+  --accent-bg: #45301f;
+  --accent-contrast: #1c1007;
+  --danger: #f2877e;
+  --danger-bg: #3d2421;
+  --success: #6fc48f;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 25%);
+  --shadow-md: 0 4px 14px rgb(0 0 0 / 35%);
+  --focus-ring: 0 0 0 3px rgb(240 138 85 / 35%);
+  color-scheme: dark;
 }
 
 * {
@@ -32,14 +64,128 @@
 
 body {
   margin: 0;
+  min-height: 100vh;
+  background: var(--bg-subtle);
 }
 
 h1,
-h2 {
+h2,
+h3 {
   color: var(--text-h);
-  margin: 0 0 16px;
+  margin: 0 0 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+h1 {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: 16px;
+}
+
+h3 {
+  font-size: 14px;
+}
+
+p {
+  margin: 0 0 12px;
 }
 
 a {
   color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--code-bg);
+}
+
+ul {
+  margin-top: 0;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Control mặc định: mọi button/input/select/textarea đều đồng nhất kể cả khi không dùng component UI. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text-h);
+}
+
+button {
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+
+button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+}
+
+:is(button, input, select, textarea, a):focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+/* Bảng dữ liệu dùng chung trong Studio. */
+table {
+  border-collapse: collapse;
+}
+
+th {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }

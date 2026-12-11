@@ -1,11 +1,11 @@
-import { join, relative, sep } from 'node:path';
+import { join, relative } from 'node:path';
 import { buildContext, hasUnrenderedHandlebars, listTemplates, render, root } from './render-helper';
 
 describe('template FE khung dự án', () => {
   const files = listTemplates(root);
 
   it('có đủ các template khung', () => {
-    const names = files.map((f) => relative(root, f).split(sep).join('/')).sort();
+    const names = files.map((f) => relative(root, f)).sort();
     expect(names).toEqual(
       [
         '.dockerignore.hbs',
@@ -24,6 +24,7 @@ describe('template FE khung dự án', () => {
         ...[
           'Button',
           'Card',
+          'Chart',
           'Checkbox',
           'Container',
           'Form',
@@ -48,8 +49,6 @@ describe('template FE khung dự án', () => {
         'src/routes.ts.hbs',
         'src/runtime/PageState.tsx.hbs',
         'src/runtime/props.ts.hbs',
-        'src/styles.css.hbs',
-        'src/workflows/conditions.ts.hbs',
         'src/workflows/index.ts.hbs',
         'src/workflows/types.ts.hbs',
         'src/types/__entity__.ts.hbs',
@@ -58,6 +57,7 @@ describe('template FE khung dự án', () => {
         'src/App.tsx.hbs',
         'src/pages/PagePlaceholder.tsx.hbs',
         'src/main.tsx.hbs',
+        'src/styles.css.hbs',
         'tsconfig.json.hbs',
         'vite.config.ts.hbs',
       ].sort(),
@@ -164,7 +164,7 @@ describe('template component và trang kéo thả', () => {
 
   it('mọi component trong registry FE có template', () => {
     const names = listTemplates(join(root, 'src/components')).map((f) => relative(join(root, 'src/components'), f));
-    for (const type of ['Text', 'Heading', 'Button', 'Input', 'Select', 'Checkbox', 'Container', 'Card', 'Table', 'Form', 'Grid']) {
+    for (const type of ['Text', 'Heading', 'Button', 'Input', 'Select', 'Checkbox', 'Container', 'Card', 'Table', 'Form', 'Grid', 'Stat', 'Chart']) {
       expect(names).toContain(`${type}.tsx.hbs`);
     }
   });
@@ -189,7 +189,7 @@ describe('template component và trang kéo thả', () => {
                 { id: 'c3', type: 'Button', props: { text: 'Gửi' }, events: { onClick: 'wf1' } },
               ],
             },
-            { id: 'c4', type: 'Chart', props: {} },
+            { id: 'c4', type: 'Gauge', props: {} },
           ],
         },
       ],
@@ -200,7 +200,7 @@ describe('template component và trang kéo thả', () => {
     expect(out).not.toContain("components/Table'");
     expect(out).toContain('<Container props={{"direction":"row"}}><Heading props={{"text":"Chào \\"bạn\\" </h1> {{x}} ${y}"}} />');
     expect(out).toContain('events={{"onClick":"wf1"}}');
-    expect(out).toContain('<Unsupported props={{}} type={"Chart"} />');
+    expect(out).toContain('<Unsupported props={{}} type={"Gauge"} />');
     expect(out).toContain('export default function StudentsPage()');
   });
 

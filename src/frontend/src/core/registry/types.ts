@@ -1,17 +1,25 @@
+/** Mọi loại prop đều có thể bắt buộc và có chú thích (`help`) hiện dưới ô nhập trong panel cấu hình. */
+interface PropBase {
+  required?: boolean
+  help?: string
+}
+
+export type FieldKind = 'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum' | 'ref'
+
 export type PropDef =
-  | { type: 'string'; default?: string; required?: boolean }
-  | { type: 'number'; default?: number; required?: boolean; min?: number; max?: number }
-  | { type: 'boolean'; default?: boolean; required?: boolean }
-  | { type: 'enum'; options: string[]; default?: string; required?: boolean }
-  | { type: 'entityRef'; default?: string; required?: boolean }
+  | (PropBase & { type: 'string'; default?: string })
+  | (PropBase & { type: 'number'; default?: number; min?: number; max?: number })
+  | (PropBase & { type: 'boolean'; default?: boolean })
+  | (PropBase & { type: 'enum'; options: string[]; default?: string })
+  | (PropBase & { type: 'entityRef'; default?: string })
   /** Đường dẫn của một page trong project hoặc trang entity */
-  | { type: 'route'; default?: string; required?: boolean }
+  | (PropBase & { type: 'route'; default?: string })
   /** Chọn nhiều field của entity; `includeSystem` thêm createdAt, updatedAt (dùng cho bộ lọc) */
-  | { type: 'fieldList'; default?: string[]; required?: boolean; includeSystem?: boolean }
-  /** Chọn một field của entity; `numeric` chỉ liệt kê field kiểu number */
-  | { type: 'field'; default?: string; required?: boolean; numeric?: boolean; includeSystem?: boolean }
+  | (PropBase & { type: 'fieldList'; default?: string[]; includeSystem?: boolean })
+  /** Chọn một field của entity; `numeric` chỉ liệt kê field kiểu number, `kinds` giới hạn theo kiểu field */
+  | (PropBase & { type: 'field'; default?: string; numeric?: boolean; includeSystem?: boolean; kinds?: FieldKind[] })
   /** Danh sách chuỗi; có `choices` thì chọn từ tập cố định, không thì nhập mỗi dòng một giá trị */
-  | { type: 'stringList'; choices?: string[]; default?: string[]; required?: boolean }
+  | (PropBase & { type: 'stringList'; choices?: string[]; default?: string[] })
 
 export type ComponentCategory = 'Layout' | 'Basic' | 'Data'
 

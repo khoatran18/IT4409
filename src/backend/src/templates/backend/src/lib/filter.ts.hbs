@@ -98,3 +98,28 @@ export function parseStatsQuery(query: { metric?: unknown; field?: unknown }, nu
   }
   return { metric: metric as Metric, field };
 }
+
+/** Số nhóm tối đa của `/stats/group`. */
+export const MAX_GROUPS = 50;
+
+export interface GroupQuery extends StatsQuery {
+  /** Field gom nhóm (đúng tên field khai báo) */
+  by: string;
+}
+
+/**
+ * `?by=status&metric=sum&field=price`: `by` là field gom nhóm (enum, ref, boolean, string hoặc date, date gom theo tháng),
+ * `metric` và `field` giống `/stats`.
+ */
+export function parseGroupQuery(
+  query: { by?: unknown; metric?: unknown; field?: unknown },
+  groupable: readonly string[],
+  numericFields: readonly string[],
+): GroupQuery {
+  const { by } = query;
+  if (typeof by !== 'string' || !groupable.includes(by)) {
+    throw invalid('by', groupable.length > 0 ? `Cần một field để gom nhóm: ${groupable.join(', ')}` : 'Entity không có field gom nhóm được');
+  }
+  const stats = parseStatsQuery({ metric: query.metric ?? 'count', field: query.field }, numericFields);
+  return { ...stats, by };
+}

@@ -24,11 +24,14 @@ rectangle "Studio (no-code)" {
   usecase "Tạo workspace,\nquản lý thành viên" as UC10
   usecase "Cấp / thu hồi quyền project\n(view, edit)" as UC11
   usecase "Xem nhật ký audit" as UC12
+  usecase "Chỉnh giao diện app sinh ra\n(màu nhấn, bo góc)" as UC13
+  usecase "Cấu hình middleware bảo mật\n(CORS, rate limit, khóa đăng nhập)" as UC14
+  usecase "Gắn hook server cho entity" as UC15
 }
 
 rectangle "UserApp (code đã sinh)" {
   usecase "Đăng nhập / đổi mật khẩu" as UA1
-  usecase "CRUD theo entity\n(lọc, sắp xếp, thống kê)" as UA2
+  usecase "CRUD theo entity\n(lọc, sắp xếp, thống kê, biểu đồ)" as UA2
   usecase "Quản lý tài khoản\n(gán role, khóa)" as UA3
   usecase "Tự đăng ký" as UA4
 }
@@ -41,6 +44,9 @@ User --> UC5
 User --> UC6
 User --> UC7
 User --> UC8
+User --> UC13
+User --> UC14
+User --> UC15
 Staff --> UC9
 Staff --> UC11
 Admin --> UC10

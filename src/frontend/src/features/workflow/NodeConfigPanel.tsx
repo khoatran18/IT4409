@@ -38,6 +38,7 @@ export function NodeConfigPanel({ workflowId, node }: { workflowId: string; node
               invalid={Boolean(errors[name])}
               onChange={(value) => applyToProject((p) => updateNodeConfig(p, workflowId, node.id, { [name]: value }))}
             />
+            {propDef.help && <span className="hint prop-help">{propDef.help}</span>}
             {errors[name] && <span className="prop-error">{errors[name]}</span>}
           </div>
         ))}

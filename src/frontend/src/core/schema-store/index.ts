@@ -1,5 +1,8 @@
 export * from './entity-operations'
 export * from './operations'
+export * from './role-operations'
 export { initialProject, useSchemaStore } from './store'
 export * from './page-operations'
 export * from './workflow-operations'
+export * from './theme-operations'
+export * from './middleware-operations'

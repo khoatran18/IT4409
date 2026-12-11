@@ -1,0 +1,105 @@
+.theme-tab section {
+  margin-bottom: 28px;
+}
+
+.theme-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.theme-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-preset[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.theme-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+}
+
+.theme-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.theme-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-row input[type='color'] {
+  width: 44px;
+  height: 32px;
+  padding: 2px;
+}
+
+.theme-row input[aria-label='Mã màu nhấn'] {
+  width: 110px;
+  font-family: ui-monospace, monospace;
+}
+
+.theme-error {
+  color: var(--danger, #b91c1c);
+  font-size: 13px;
+}
+
+.theme-sample {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: #f6f7f9;
+  color: #1f2530;
+}
+
+.theme-sample a {
+  color: var(--accent);
+}
+
+.theme-sample input {
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: #fff;
+  color: #1f2530;
+}
+
+.theme-sample button {
+  padding: 5px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+}
+
+.theme-sample-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.theme-sample-secondary {
+  background: transparent;
+  color: var(--accent);
+}
+
+.theme-sample-card {
+  padding: 10px 18px;
+  border: 1px solid #d9dde3;
+  border-radius: var(--radius-lg);
+  background: #fff;
+}

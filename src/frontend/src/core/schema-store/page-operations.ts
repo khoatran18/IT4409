@@ -1,4 +1,4 @@
-import type { ComponentNode, Page, ProjectSchema, Workflow } from '@codeflow/schema'
+import type { ComponentNode, Entity, Page, ProjectSchema, Workflow } from '@codeflow/schema'
 import { defaultProps } from '../registry'
 import { nextComponentId } from './operations'
 
@@ -10,7 +10,7 @@ export interface PageResult {
   error?: string
 }
 
-export type PageKind = 'list' | 'form'
+export type PageKind = 'list' | 'form' | 'dashboard'
 
 function reject(project: ProjectSchema, error: string): PageResult {
   return { project, error }
@@ -96,6 +96,20 @@ export function setRequireRole(project: ProjectSchema, id: string, roles: string
   return { project: updatePage(project, id, { requireRole: valid }) }
 }
 
+/** Gắn (hoặc gỡ khi `workflowId` rỗng) workflow vào sự kiện của trang, ví dụ `onLoad`. */
+export function setPageEvent(project: ProjectSchema, id: string, event: string, workflowId: string | undefined): PageResult {
+  const page = project.pages.find((p) => p.id === id)
+  if (!page) return reject(project, 'Không tìm thấy trang')
+  if (workflowId && !project.workflows.some((w) => w.id === workflowId)) return reject(project, `Workflow "${workflowId}" không tồn tại`)
+  const events = { ...page.events }
+  if (workflowId) events[event] = workflowId
+  else delete events[event]
+  const { events: _old, ...rest } = page
+  void _old
+  const next: Page = Object.keys(events).length > 0 ? { ...rest, events } : rest
+  return { project: { ...project, pages: project.pages.map((p) => (p.id === id ? next : p)) } }
+}
+
 /** Đổi vị trí page trong menu. Ở đầu/cuối danh sách thì trả về project cũ. */
 export function movePage(project: ProjectSchema, id: string, direction: 'up' | 'down'): ProjectSchema {
   const index = project.pages.findIndex((p) => p.id === id)
@@ -126,7 +140,10 @@ function node(id: number, type: string, props: Record<string, unknown>, events?:
   return events ? { ...result, events } : result
 }
 
-/** Tạo page từ entity: List (Heading + Table + nút Thêm trỏ tới trang Form) hoặc Form (Heading + Form). */
+/**
+ * Tạo page từ entity: List (Heading + Table + nút Thêm trỏ tới trang Form), Form (Heading + Form)
+ * hoặc Dashboard (Heading + các thẻ Stat + biểu đồ Chart theo một field phân loại).
+ */
 export function createPageFromEntity(project: ProjectSchema, entityName: string, kind: PageKind): PageResult {
   const entity = project.entities.find((e) => e.name === entityName)
   if (!entity) return reject(project, `Không có entity "${entityName}"`)
@@ -146,6 +163,13 @@ export function createPageFromEntity(project: ProjectSchema, entityName: string,
     return { project: { ...project, pages: [...project.pages, page] }, id: page.id }
   }
 
+  if (kind === 'dashboard') {
+    const route = uniqueRoute(project, `/dashboard-${pluralKebab(entity.name)}`)
+    const title = `Dashboard ${entity.name}`
+    const page: Page = { id: `p${pageNumber}`, route, title, requireRole: [], components: dashboardComponents(entity, first, title) }
+    return { project: { ...project, pages: [...project.pages, page] }, id: page.id }
+  }
+
   const route = uniqueRoute(project, listRoute)
   const title = `Danh sách ${entity.name}`
   const workflow: Workflow = {
@@ -160,4 +184,37 @@ export function createPageFromEntity(project: ProjectSchema, entityName: string,
   ]
   const page: Page = { id: `p${pageNumber}`, route, title, requireRole: [], components }
   return { project: { ...project, pages: [...project.pages, page], workflows: [...project.workflows, workflow] }, id: page.id }
+}
+
+/** Field dùng để gom nhóm biểu đồ: ưu tiên enum, rồi ref, boolean, string, date. */
+export function groupableField(entity: Entity): string | undefined {
+  for (const kind of ['enum', 'ref', 'boolean', 'string', 'date'] as const) {
+    const found = entity.fields.find((f) => f.type === kind)
+    if (found) return found.name
+  }
+  return undefined
+}
+
+function dashboardComponents(entity: Entity, first: number, title: string): ComponentNode[] {
+  let next = first
+  const id = () => next++
+  const numeric = entity.fields.filter((f) => f.type === 'number').slice(0, 2)
+  const stats = [
+    node(id(), 'Stat', { entity: entity.name, metric: 'count', label: `Tổng số ${entity.name}` }),
+    ...numeric.map((f) => node(id(), 'Stat', { entity: entity.name, metric: 'sum', field: f.name, label: `Tổng ${f.name}` })),
+  ]
+  const components: ComponentNode[] = [
+    node(id(), 'Heading', { text: title }),
+    { ...node(id(), 'Container', { direction: 'row', gap: 16, wrap: true }), children: stats },
+  ]
+  const by = groupableField(entity)
+  if (by) {
+    components.push(node(id(), 'Chart', { entity: entity.name, groupBy: by, metric: 'count', chartType: 'bar', title: `Số ${entity.name} theo ${by}` }))
+    if (numeric[0]) {
+      components.push(
+        node(id(), 'Chart', { entity: entity.name, groupBy: by, metric: 'sum', field: numeric[0].name, chartType: 'pie', title: `Tổng ${numeric[0].name} theo ${by}` }),
+      )
+    }
+  }
+  return components
 }

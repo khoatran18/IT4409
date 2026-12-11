@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { getApiError } from '../../../shared/api'
 import { Button } from '../../../shared/ui/Button'
 import { Input } from '../../../shared/ui/Input'
+import { ThemeToggle } from '../../../shared/ui/ThemeToggle'
 import './AuthForm.css'
 
 interface AuthFormProps {
@@ -37,7 +38,16 @@ export function AuthForm({ title, submitText, onSubmit, footer }: AuthFormProps)
 
   return (
     <div className="auth-page">
+      <div className="auth-page__theme">
+        <ThemeToggle />
+      </div>
       <form className="auth-form" onSubmit={handleSubmit}>
+        <div className="auth-form__brand">
+          <span className="auth-form__logo" aria-hidden="true">
+            CF
+          </span>
+          CodeFlow Studio
+        </div>
         <h1>{title}</h1>
         <Input
           label="Email"
@@ -65,7 +75,7 @@ export function AuthForm({ title, submitText, onSubmit, footer }: AuthFormProps)
         <Button type="submit" disabled={submitting}>
           {submitText}
         </Button>
-        <p>
+        <p className="auth-form__footer">
           {footer.text} <Link to={footer.to}>{footer.linkText}</Link>
         </p>
       </form>

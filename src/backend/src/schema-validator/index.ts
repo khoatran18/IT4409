@@ -1,5 +1,8 @@
 import {
+  ENTITY_HOOKS,
+  PAGE_EVENTS,
   projectSchema,
+  SERVER_NODE_TYPES,
   type ComponentNode,
   type Entity,
   type Field,
@@ -7,12 +10,15 @@ import {
 } from '@codeflow/schema';
 import { kebabCase } from '../generator/helpers/case';
 import {
+  CHART_TYPES,
   COMPONENT_REGISTRY,
+  GROUPABLE_TYPES,
   RESERVED_ENTITY_NAMES,
   RESERVED_FIELD_NAMES,
   STAT_METRICS,
   SYSTEM_FIELDS,
 } from './component-registry';
+import { checkWorkflowNodes } from './workflow-checks';
 
 export type IssueCode = 'REQUIRED' | 'UNKNOWN_REF' | 'DUPLICATE' | 'INVALID';
 
@@ -87,6 +93,8 @@ export function checkProject(schema: ProjectSchema): ValidationReport {
   checkPermissions(schema, roles, out);
   checkPages(schema, roles, out);
   checkWorkflows(schema, out);
+  checkHooks(schema, out);
+  checkMiddleware(schema, out);
 
   return {
     valid: out.errors.length === 0,
@@ -372,6 +380,21 @@ function checkPages(schema: ProjectSchema, roles: Set<string>, out: Collector) {
         `Trang "${page.title}" chưa có component nào`,
       );
     }
+    for (const [event, workflowId] of Object.entries(page.events ?? {})) {
+      if (!(PAGE_EVENTS as readonly string[]).includes(event)) {
+        out.error(
+          `${base}.events.${event}`,
+          'INVALID',
+          `Sự kiện trang "${event}" không được hỗ trợ, dùng: ${PAGE_EVENTS.join(', ')}`,
+        );
+      } else if (!workflowIds.has(workflowId)) {
+        out.error(
+          `${base}.events.${event}`,
+          'UNKNOWN_REF',
+          `Workflow "${workflowId}" không tồn tại`,
+        );
+      }
+    }
     const ctx: ComponentContext = { entities, workflowIds, componentIds, out };
     page.components.forEach((node, k) =>
       checkComponent(node, `${base}.components[${k}]`, ctx),
@@ -444,6 +467,7 @@ function checkComponent(
       checkTableFilters(node, path, ctx);
     }
     if (node.type === 'Stat') checkStat(node, path, ctx);
+    if (node.type === 'Chart') checkChart(node, path, ctx);
   }
 
   for (const [event, workflowId] of Object.entries(node.events ?? {})) {
@@ -605,6 +629,45 @@ function checkStat(node: ComponentNode, path: string, ctx: ComponentContext) {
   }
 }
 
+/**
+ * Biểu đồ: dùng lại luật metric/field/filter của `Stat`, thêm `groupBy` (field enum, ref, boolean, string hoặc date)
+ * và `chartType` (bar, pie, line).
+ */
+function checkChart(node: ComponentNode, path: string, ctx: ComponentContext) {
+  const { out } = ctx;
+  checkStat(node, path, ctx);
+  const { chartType = 'bar', groupBy } = node.props;
+  if (
+    typeof chartType !== 'string' ||
+    !(CHART_TYPES as readonly string[]).includes(chartType)
+  ) {
+    out.error(
+      `${path}.props.chartType`,
+      'INVALID',
+      `chartType phải là một trong: ${CHART_TYPES.join(', ')}`,
+    );
+  }
+  const entity =
+    typeof node.props.entity === 'string'
+      ? ctx.entities.get(node.props.entity)
+      : undefined;
+  if (!entity || isBlank(groupBy)) return;
+  const by = entity.fields.find((f) => f.name === groupBy);
+  if (!by) {
+    out.error(
+      `${path}.props.groupBy`,
+      'UNKNOWN_REF',
+      `Field "${String(groupBy)}" không có trong ${entity.name}`,
+    );
+  } else if (!(GROUPABLE_TYPES as readonly string[]).includes(by.type)) {
+    out.error(
+      `${path}.props.groupBy`,
+      'INVALID',
+      `Không gom nhóm được theo field ${by.type} "${by.name}", dùng: ${GROUPABLE_TYPES.join(', ')}`,
+    );
+  }
+}
+
 function checkWorkflows(schema: ProjectSchema, out: Collector) {
   const ids = new Set<string>();
   schema.workflows.forEach((workflow, i) => {
@@ -638,6 +701,67 @@ function checkWorkflows(schema: ProjectSchema, out: Collector) {
         }
       }
     });
+    checkWorkflowNodes(workflow, base, schema, out);
+  });
+}
+
+/** Id các workflow đang gắn vào sự kiện của component hoặc của trang (chạy ở trình duyệt). */
+function clientWorkflowIds(schema: ProjectSchema): Set<string> {
+  const ids = new Set<string>();
+  const visit = (node: ComponentNode) => {
+    for (const id of Object.values(node.events ?? {})) ids.add(id);
+    node.children?.forEach(visit);
+  };
+  for (const page of schema.pages) {
+    for (const id of Object.values(page.events ?? {})) ids.add(id);
+    page.components.forEach(visit);
+  }
+  return ids;
+}
+
+/**
+ * Hook phía server của entity: sự kiện hợp lệ, workflow tồn tại, chỉ dùng node chạy được ở server
+ * (Call API, Condition, Set variable, For each) và không dùng chung với sự kiện của giao diện.
+ */
+function checkHooks(schema: ProjectSchema, out: Collector) {
+  const workflows = new Map(schema.workflows.map((w, i) => [w.id, { w, i }]));
+  const clientIds = clientWorkflowIds(schema);
+  const reported = new Set<string>();
+  schema.entities.forEach((entity, i) => {
+    for (const [event, workflowId] of Object.entries(entity.hooks ?? {})) {
+      const at = `entities[${i}].hooks.${event}`;
+      if (!(ENTITY_HOOKS as readonly string[]).includes(event)) {
+        out.error(
+          at,
+          'INVALID',
+          `Sự kiện "${event}" không được hỗ trợ, dùng: ${ENTITY_HOOKS.join(', ')}`,
+        );
+        continue;
+      }
+      const found = workflows.get(workflowId);
+      if (!found) {
+        out.error(at, 'UNKNOWN_REF', `Workflow "${workflowId}" không tồn tại`);
+        continue;
+      }
+      if (clientIds.has(workflowId)) {
+        out.error(
+          at,
+          'INVALID',
+          `Workflow "${workflowId}" đang gắn vào sự kiện giao diện; hook phía server cần workflow riêng`,
+        );
+      }
+      if (reported.has(workflowId)) continue;
+      reported.add(workflowId);
+      found.w.nodes.forEach((node, k) => {
+        if (!(SERVER_NODE_TYPES as readonly string[]).includes(node.type)) {
+          out.error(
+            `workflows[${found.i}].nodes[${k}].type`,
+            'INVALID',
+            `Node ${node.type} chỉ chạy được ở trình duyệt, không dùng được trong workflow hook của ${entity.name}.${event} (cho phép: ${SERVER_NODE_TYPES.join(', ')})`,
+          );
+        }
+      });
+    }
   });
 }
 
@@ -649,4 +773,28 @@ export function validateProject(
   if ('errors' in parsed)
     return { valid: false, errors: parsed.errors, warnings: [] };
   return { ...checkProject(parsed.schema), schema: parsed.schema };
+}
+
+function checkMiddleware(schema: ProjectSchema, out: Collector) {
+  const cors = schema.middleware?.cors;
+  if (!cors?.enabled) return;
+  const origins = cors.origins ?? [];
+  if (origins.length === 0) {
+    out.error(
+      'middleware.cors.origins',
+      'REQUIRED',
+      'Bật CORS cần ít nhất một origin được phép',
+    );
+  }
+  const seen = new Set<string>();
+  origins.forEach((origin, i) => {
+    if (seen.has(origin)) {
+      out.error(
+        `middleware.cors.origins[${i}]`,
+        'DUPLICATE',
+        `Origin "${origin}" bị trùng`,
+      );
+    }
+    seen.add(origin);
+  });
 }

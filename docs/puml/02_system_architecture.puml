@@ -5,13 +5,15 @@ title Kiến trúc tổng thể (monorepo pnpm: src/schema, src/backend, src/fro
 package "src/schema  (@codeflow/schema)" as SCH #E8EAF6 {
   component "Zod: projectSchema\nentity / field / page / workflow" as ZS
   component "TemplateContext" as TC
+  component "workflow-runtime\n(nội suy, biến, bộ chặn bước)" as WR
   component "Schema mẫu\n(school, inventory, shop)" as SM
 }
 
 package "src/frontend  (React + Vite)  – Studio editor" as FE #E3F2FD {
   component "app/router\n+ AppLayout" as R
   component "features/auth" as FA
-  component "features/projects" as FP
+  component "features/projects · data · roles\ngenerate · workspaces · sharing · code" as FP
+  component "features/theme · security" as FT
   component "features/design\n(canvas · palette · properties · pages · preview)" as FD
   component "features/workflow\n(React Flow)" as FW
   component "core/registry\n(component + node)" as CR
@@ -35,6 +37,7 @@ node "UserApp.zip" as ZIP #F3E5F5
 FE ..> SCH : import type + zod
 BE ..> SCH : import type + zod
 FD --> CS
+CRN ..> WR : dùng chung với app sinh ra
 FD --> CR
 FD --> CRN
 FW --> CS
@@ -44,6 +47,8 @@ FA --> SA
 SA --> MOD : HTTP /api/v1\n(JWT Bearer)
 R --> FA
 R --> FP
+R --> FT
+FT --> CS
 R --> FD
 
 MOD --> CM

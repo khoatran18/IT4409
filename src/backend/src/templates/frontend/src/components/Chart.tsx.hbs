@@ -1,0 +1,159 @@
+import { useEffect, useState, type CSSProperties } from 'react'
+import type { GroupStat } from '../api/types'
+import { errorMessage } from '../api/errors'
+import { findEntity } from '../lib/entities'
+import { singleFilter } from '../lib/filters'
+import { oneOf, str, type Props } from '../runtime/props'
+
+const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const
+const KINDS = ['bar', 'pie', 'line'] as const
+const COLORS = ['#c2410c', '#0f766e', '#b45309', '#6d28d9', '#1d4ed8', '#be123c', '#4d7c0f', '#92400e']
+
+const boxStyle: CSSProperties = { border: '1px solid #ddd', borderRadius: 'var(--radius-lg)', padding: 16, minWidth: 280, margin: 0 }
+const titleStyle: CSSProperties = { fontWeight: 600, marginBottom: 12 }
+const mutedStyle: CSSProperties = { color: '#666', fontSize: 13, margin: 0 }
+const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }
+
+const format = (value: number | null) => (value === null ? '-' : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value))
+const color = (index: number) => COLORS[index % COLORS.length]
+
+function Bars({ data }: { data: GroupStat[] }) {
+  const max = Math.max(...data.map((d) => d.value ?? 0), 0)
+  return (
+    <div style={ { display: 'grid', gap: 8 } }>
+      {data.map((d, i) => (
+        <div key={d.key ?? ''} style={ { display: 'grid', gridTemplateColumns: 'minmax(70px, 28%) 1fr auto', gap: 10, alignItems: 'center', fontSize: 13 } }>
+          <span title={d.label} style={ { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }>
+            {d.label}
+          </span>
+          <span style={ { height: 14, borderRadius: 7, background: '#0000000f', overflow: 'hidden' } }>
+            <span style={ { display: 'block', height: '100%', borderRadius: 7, width: `${max > 0 ? ((d.value ?? 0) / max) * 100 : 0}%`, background: color(i) } } />
+          </span>
+          <span style={ { minWidth: 36, textAlign: 'right' } }>{format(d.value)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Pie({ data }: { data: GroupStat[] }) {
+  const total = data.reduce((sum, d) => sum + Math.max(d.value ?? 0, 0), 0)
+  const radius = 40
+  const circumference = 2 * Math.PI * radius
+  let offset = 0
+  return (
+    <div style={ { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 16 } }>
+      <svg viewBox="0 0 100 100" role="img" aria-label="Biểu đồ tròn" width="160" height="160">
+        <circle cx="50" cy="50" r={radius} fill="none" stroke="#0000001a" strokeWidth="18" />
+        {total > 0 &&
+          data.map((d, i) => {
+            const dash = (Math.max(d.value ?? 0, 0) / total) * circumference
+            const circle = (
+              <circle
+                key={d.key ?? ''}
+                cx="50"
+                cy="50"
+                r={radius}
+                fill="none"
+                stroke={color(i)}
+                strokeWidth="18"
+                strokeDasharray={`${dash} ${circumference - dash}`}
+                strokeDashoffset={-offset}
+                transform="rotate(-90 50 50)"
+              >
+                <title>{`${d.label}: ${format(d.value)}`}</title>
+              </circle>
+            )
+            offset += dash
+            return circle
+          })}
+      </svg>
+      <ul style={ { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 4, fontSize: 13 } }>
+        {data.map((d, i) => (
+          <li key={d.key ?? ''} style={ { display: 'flex', alignItems: 'center', gap: 8 } }>
+            <span style={ { width: 10, height: 10, borderRadius: 3, background: color(i) } } />
+            {d.label}
+            <b style={ { marginLeft: 'auto', paddingLeft: 12 } }>{format(d.value)}</b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function Line({ data }: { data: GroupStat[] }) {
+  const width = 320
+  const height = 140
+  const pad = 16
+  const max = Math.max(...data.map((d) => d.value ?? 0), 1)
+  const x = (i: number) => (data.length === 1 ? width / 2 : pad + (i * (width - pad * 2)) / (data.length - 1))
+  const y = (v: number | null) => height - pad - ((v ?? 0) / max) * (height - pad * 2)
+  return (
+    <svg viewBox={`0 0 ${width} ${height + 18}`} role="img" aria-label="Biểu đồ đường" style={ { width: '100%', maxWidth: 420, height: 'auto' } }>
+      <line x1={pad} y1={height - pad} x2={width - pad} y2={height - pad} stroke="#0000003a" />
+      <polyline points={data.map((d, i) => `${x(i)},${y(d.value)}`).join(' ')} fill="none" stroke={color(0)} strokeWidth="2" />
+      {data.map((d, i) => (
+        <g key={d.key ?? ''}>
+          <circle cx={x(i)} cy={y(d.value)} r="3.5" fill={color(0)}>
+            <title>{`${d.label}: ${format(d.value)}`}</title>
+          </circle>
+          <text x={x(i)} y={height + 10} textAnchor="middle" fontSize="8" fill="#666">
+            {d.label}
+          </text>
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+/** Biểu đồ: gọi `/<entity>/stats/group` rồi vẽ cột ngang, tròn hoặc đường bằng HTML/SVG thuần. */
+export default function Chart({ props }: { props: Props }) {
+  const info = findEntity(str(props.entity))
+  const by = str(props.groupBy)
+  const metric = oneOf(props.metric, METRICS, 'count')
+  const field = str(props.field)
+  const kind = oneOf(props.chartType, KINDS, 'bar')
+  const filterField = str(props.filterField)
+  const filterValue = str(props.filterValue)
+  const [data, setData] = useState<GroupStat[] | undefined>(undefined)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!info) return
+    let cancelled = false
+    info.api
+      .statsBy({ by, metric, field: metric === 'count' ? undefined : field, filter: singleFilter(info.fields, filterField, filterValue) })
+      .then((result) => {
+        if (!cancelled) setData(result)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorMessage(e))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [info, by, metric, field, filterField, filterValue])
+
+  if (!info) return <p style={errorStyle}>Chart: entity "{str(props.entity)}" không tồn tại</p>
+  const title = str(props.title)
+  return (
+    <figure style={boxStyle}>
+      {title && <figcaption style={titleStyle}>{title}</figcaption>}
+      {error ? (
+        <div role="alert" style={errorStyle}>
+          {error}
+        </div>
+      ) : data === undefined ? (
+        <p style={mutedStyle}>...</p>
+      ) : data.length === 0 ? (
+        <p style={mutedStyle}>Chưa có dữ liệu</p>
+      ) : kind === 'pie' ? (
+        <Pie data={data} />
+      ) : kind === 'line' ? (
+        <Line data={data} />
+      ) : (
+        <Bars data={data} />
+      )}
+    </figure>
+  )
+}

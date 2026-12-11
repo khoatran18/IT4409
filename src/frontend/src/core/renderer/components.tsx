@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { resolveProps } from '../registry'
 import { usePreview } from './context'
-import { DataForm, DataTable, StatCard } from './data-components'
+import { ChartCard, DataForm, DataTable, StatCard } from './data-components'
 import { RenderChildren } from './RenderNode'
 import { registerRenderer, type RendererProps } from './registry'
 import { sampleRows } from './sample-data'
@@ -173,3 +173,4 @@ registerRenderer('Card', Card)
 registerRenderer('Table', DataTable)
 registerRenderer('Form', DataForm)
 registerRenderer('Stat', StatCard)
+registerRenderer('Chart', ChartCard)

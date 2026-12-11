@@ -1,3 +1,4 @@
+import { SERVER_NODE_TYPES } from '@codeflow/schema'
 import type { PropDef } from './types'
 
 export interface NodeDef {
@@ -6,8 +7,10 @@ export interface NodeDef {
   /** Mô tả ngắn hiện trong palette và node */
   description: string
   config: Record<string, PropDef>
-  /** Node có nhánh true/false (condition) */
-  branches?: boolean
+  /** Tên các nhánh ra theo thứ tự hiển thị (condition: true/false, For each: body/done); không có thì chỉ một đầu ra */
+  branches?: readonly string[]
+  /** Nhãn hiển thị cho từng nhánh, mặc định là tên nhánh */
+  branchLabels?: Record<string, string>
   /** Prop không liên quan với cấu hình hiện tại nên ẩn khỏi panel (và không bị coi là bắt buộc) */
   hidden?: (config: Record<string, unknown>) => string[]
   /** Kiểm tra thêm ngoài prop bắt buộc; trả về danh sách lỗi theo prop */
@@ -24,6 +27,11 @@ export function registerNode(def: NodeDef): void {
 
 export function getNode(type: string): NodeDef | undefined {
   return nodes.get(type)
+}
+
+/** Node chạy được ở server (dùng trong workflow hook của entity); Navigate, Show message, Confirm và Delay thì không. */
+export function isServerNode(type: string): boolean {
+  return (SERVER_NODE_TYPES as readonly string[]).includes(type)
 }
 
 export function listNodes(): NodeDef[] {

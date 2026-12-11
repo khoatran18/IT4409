@@ -31,9 +31,13 @@ function listFiles(dir: string, prefix = ''): string[] {
     });
 }
 
-/** Đường dẫn đầu ra: bỏ `root/` ở đầu, bỏ đuôi `.hbs`. */
+/**
+ * Đường dẫn đầu ra: bỏ `root/` ở đầu, bỏ đuôi `.hbs` (render Handlebars) hoặc `.raw` (chép nguyên văn).
+ * Đuôi `.raw` dành cho mã TypeScript cố định (ví dụ runtime workflow) để tsc của Studio không biên dịch nó
+ * thành JS lẫn vào thư mục template.
+ */
 function outputPath(templatePath: string): string {
-  return templatePath.replace(/^root\//, '').replace(/\.hbs$/, '');
+  return templatePath.replace(/^root\//, '').replace(/\.(hbs|raw)$/, '');
 }
 
 /**

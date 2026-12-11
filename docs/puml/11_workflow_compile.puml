@@ -13,15 +13,20 @@ start
 :validate + normalize;
 :helpers/workflow.ts → workflowCode(workflow);
 :Node bắt đầu = node không có cạnh vào;
+note right: target = browser (UserApp frontend)\nhoặc server (hook entity, chỉ callApi /\ncondition / setVariable / forEach)
 repeat
   :nodeCode(node, depth):
   - callApi → entityApi(entity).list|get|create|update|remove
   - navigate → ctx.navigate(to)
   - showMessage → ctx.message(kind, text)
-  - condition → if (matches(...)) { true } else { false };
+  - condition / confirm → if … else
+  - setVariable → vars.x = …
+  - delay → await sleep(ms)
+  - forEach → for (item of list) { body }, rồi done
+  - chuỗi {{values.x}} {{result.x}} {{vars.x}} {{item.x}} được nội suy;
 repeat while (còn node kế, depth ≤ 100, chưa gặp lại id?)
 :Mọi giá trị người dùng đi qua JSON.stringify\nop / kind chỉ nhận trong danh sách cố định;
-:Render workflows/index.ts, conditions.ts, types.ts;
+:Render workflows/index.ts, types.ts, runtime.ts (bản chép của\nworkflow-runtime) cho frontend; backend/src/workflows cho hook;
 |UserApp|
 :PageState.useFire(workflowId, values)\ngọi hàm async;
 :Lỗi → dừng workflow, hiện toast;

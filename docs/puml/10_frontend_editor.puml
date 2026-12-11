@@ -16,6 +16,10 @@ package "features" {
     component "PagesPanel" as PG
     component "PreviewPane" as PV
   }
+  package "quản trị project" {
+    component "projects · data (Entity editor + hook)\nroles · generate · code\nworkspaces · sharing" as ADM
+    component "theme (ThemeTab)\nsecurity (SecurityTab)" as TS
+  }
   package "workflow" {
     component "WorkflowEditor\n(React Flow)" as WE
     component "NodeConfigPanel" as NC
@@ -24,17 +28,18 @@ package "features" {
 }
 package "core" {
   package "registry" {
-    component "components.ts\n(12 component)" as RC
-    component "workflow-nodes.ts\n(4 node)" as RN
+    component "components.ts\n(13 component, gồm Chart)" as RC
+    component "workflow-nodes.ts\n(8 node)" as RN
   }
   package "schema-store" {
     component "store.ts (Zustand)" as ST
     component "operations.ts" as OP
     component "page-operations.ts" as POP
     component "workflow-operations.ts" as WOP
+    component "entity · role · theme\nmiddleware-operations.ts" as EOP
   }
   package "renderer" {
-    component "Preview / RenderNode" as RD
+    component "Preview / RenderNode\nChartView" as RD
     component "run-workflow.ts\nsample-api · sample-data\ndata-logic" as RW
   }
 }
@@ -53,6 +58,10 @@ CV --> OP : add / move / remove
 PP --> RC : dựng form theo PropDef
 PP --> OP : sửa props
 PG --> POP
+ADM --> EOP
+TS --> EOP
+EOP --> ST
+ADM --> SA
 WE --> WOP
 NC --> RN : cấu hình theo node def
 OP --> ST

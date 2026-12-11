@@ -47,7 +47,7 @@ describe('EditorPage (render trong jsdom, chưa kiểm thử kéo thả bằng t
   it('palette liệt kê component từ registry, nhóm theo category', async () => {
     const root = await renderEditor()
     const items = [...root.querySelectorAll('.palette-item')].map((el) => el.textContent)
-    expect(items.sort()).toEqual(['Button', 'Card', 'Checkbox', 'Container', 'Form', 'Grid', 'Heading', 'Input', 'Select', 'Table', 'Text'])
+    expect(items.sort()).toEqual(['Button', 'Card', 'Chart', 'Checkbox', 'Container', 'Form', 'Grid', 'Heading', 'Input', 'Select', 'Stat', 'Table', 'Text'])
     expect([...root.querySelectorAll('.palette-group')].map((el) => el.textContent)).toEqual(['Layout', 'Basic', 'Data'])
   })
 
@@ -296,6 +296,25 @@ describe('EditorPage (render trong jsdom, chưa kiểm thử kéo thả bằng t
         useSchemaStore.getState().add('p1', null, 'Text')
       })
       expect(root.querySelector('#event-onClick')).toBeNull()
+    })
+
+    it('workflow dùng làm hook phía server: có nhãn, ghi chú, và khóa node chỉ chạy ở trình duyệt', async () => {
+      const base = initialProject()
+      act(() => {
+        useSchemaStore.getState().load({
+          ...base,
+          entities: [{ name: 'Product', ownerOnly: false, hooks: { afterCreate: 'wf1' }, fields: [{ name: 'name', type: 'string' }] }],
+          workflows: [{ id: 'wf1', nodes: [], edges: [] }],
+        })
+      })
+      const root = await renderEditor()
+      await act(async () => tab(root, 'Workflow').click())
+      expect(root.querySelector('.wf-badge')?.textContent).toContain('server')
+      expect(root.querySelector('.wf-server-note')?.textContent).toContain('Product.afterCreate')
+      const palette = [...root.querySelectorAll<HTMLButtonElement>('.wf-palette button')]
+      const enabled = palette.filter((b) => !b.disabled).map((b) => b.textContent?.trim())
+      expect(enabled).toEqual(['+ Call API', '+ Condition', '+ Set variable', '+ For each'])
+      expect(palette.filter((b) => b.disabled)).toHaveLength(4)
     })
 
     it('chế độ Workflow: tạo workflow, thêm node từ palette, sửa config và hiện lỗi kiểm tra', async () => {

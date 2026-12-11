@@ -11,6 +11,10 @@ export async function stats(req: Request, res: Response) {
   res.json({ data: await service.stats{{entity.pascal}}(req.query, currentUser(req)) });
 }
 
+export async function statsGroup(req: Request, res: Response) {
+  res.json({ data: await service.statsGroup{{entity.pascal}}(req.query, currentUser(req)) });
+}
+
 export async function get(req: Request<{ id: string }>, res: Response) {
   res.json({ data: await service.get{{entity.pascal}}(req.params.id, currentUser(req)) });
 }

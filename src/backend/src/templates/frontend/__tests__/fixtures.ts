@@ -55,6 +55,9 @@ export const kitchenSinkSample: ProjectSchema = {
               node('c15', 'Stat', { entity: 'Order', metric: 'count', label: 'Số đơn' }),
               node('c16', 'Stat', { entity: 'Order', metric: 'sum', field: 'total', label: 'Doanh thu', filterField: 'status', filterValue: 'paid' }),
               node('c14', 'Table', { entity: 'Customer', columns: ['name', 'email'] }),
+              node('c17', 'Chart', { entity: 'Order', groupBy: 'status', metric: 'count', chartType: 'bar', title: 'Đơn theo "trạng thái" </script> ${x}' }),
+              node('c18', 'Chart', { entity: 'Order', groupBy: 'customer', metric: 'sum', field: 'total', chartType: 'pie', filterField: 'status', filterValue: 'paid' }),
+              node('c19', 'Chart', { entity: 'Order', groupBy: 'status', chartType: 'line' }),
             ],
           },
         ),
@@ -75,6 +78,15 @@ export const kitchenSinkSample: ProjectSchema = {
       components: [node('e1', 'Text', { content: 'bị bỏ qua' })],
     },
     {
+      id: 'p5',
+      route: '/dashboard',
+      title: 'Dashboard',
+      requireRole: [],
+      // chạy workflow khi mở trang
+      events: { onLoad: 'wf2' },
+      components: [node('s1', 'Chart', { entity: 'Order', groupBy: 'status', title: 'Đơn' })],
+    },
+    {
       id: 'p4',
       route: '/empty',
       title: 'Trống',
@@ -90,6 +102,26 @@ export const kitchenSinkSample: ProjectSchema = {
         { id: 'n2', type: 'navigate', config: { to: '/orders' } },
       ],
       edges: [{ from: 'n1', to: 'n2' }],
+    },
+    {
+      // dùng đủ node mới, kèm chuỗi "khó" trong văn bản
+      id: 'wf2',
+      nodes: [
+        { id: 'a', type: 'callApi', config: { entity: 'Order', op: 'list', saveAs: 'orders' } },
+        { id: 'b', type: 'forEach', config: { list: 'vars.orders' } },
+        { id: 'c', type: 'setVariable', config: { name: 'sum', mode: 'add', value: '{{item.total}}' } },
+        { id: 'd', type: 'confirm', config: { text: 'Tổng {{vars.sum}} "đồng" </script> ${x}, tiếp tục?' } },
+        { id: 'e', type: 'delay', config: { ms: 10 } },
+        { id: 'f', type: 'showMessage', config: { text: 'Xong: {{vars.sum}}' } },
+        { id: 'g', type: 'callApi', config: { entity: 'Order', op: 'create', payload: ['code=DH-{{vars.sum}}', 'total={{vars.sum}}'] } },
+      ],
+      edges: [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c', branch: 'body' },
+        { from: 'b', to: 'd', branch: 'done' },
+        { from: 'd', to: 'e', branch: 'true' },
+        { from: 'e', to: 'f' },
+      ],
     },
   ],
 };

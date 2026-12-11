@@ -8,12 +8,21 @@ services:
       PORT: 3000
       DATABASE_URL: {{shellVar "DATABASE_URL" deploy.db.composeUrl}}
       JWT_SECRET: ${JWT_SECRET:?đặt JWT_SECRET trong .env}
-      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
-      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      JWT_ACCESS_TTL: {{shellVar "JWT_ACCESS_TTL" middleware.session.accessTtl}}
+      JWT_REFRESH_TTL: {{shellVar "JWT_REFRESH_TTL" middleware.session.refreshTtl}}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-100}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+{{#if middleware.rateLimit.enabled}}
+      RATE_LIMIT_PER_MIN: {{shellVar "RATE_LIMIT_PER_MIN" middleware.rateLimit.perMinute}}
+      LOGIN_RATE_LIMIT_PER_MIN: {{shellVar "LOGIN_RATE_LIMIT_PER_MIN" middleware.rateLimit.loginPerMinute}}
+{{/if}}
+{{#if middleware.loginLockout.enabled}}
+      LOCKOUT_MAX_ATTEMPTS: {{shellVar "LOCKOUT_MAX_ATTEMPTS" middleware.loginLockout.maxAttempts}}
+      LOCKOUT_MINUTES: {{shellVar "LOCKOUT_MINUTES" middleware.loginLockout.lockMinutes}}
+{{/if}}
+{{#if middleware.cors.enabled}}
+      CORS_ORIGIN: {{shellVar "CORS_ORIGIN" (joinList middleware.cors.origins)}}
+{{/if}}
       TRUST_PROXY: "1"
     depends_on:
       db:

@@ -1,26 +1,31 @@
+/* Button */
 .ui-button {
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-.ui-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+  padding: 7px 14px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .ui-button--primary {
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--accent-contrast);
+  box-shadow: var(--shadow-sm);
+}
+
+.ui-button--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .ui-button--secondary {
-  background: transparent;
-  color: var(--accent);
+  background: var(--bg);
+  border-color: var(--border-strong);
+  color: var(--text-h);
 }
 
+/* Field */
 .ui-field {
   display: flex;
   flex-direction: column;
@@ -28,11 +33,167 @@
   margin-bottom: 16px;
 }
 
-.ui-input {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
+.ui-field > span {
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-h);
+}
+
+.ui-input,
+.ui-select,
+.ui-textarea {
+  min-width: 0;
+}
+
+/* Alert */
+.ui-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--radius);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.ui-alert--info {
+  border-color: var(--border);
+  color: var(--text);
   background: var(--bg);
+}
+
+/* Card */
+.ui-card {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Badge */
+.ui-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--code-bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.ui-badge--accent {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+/* Page header */
+.ui-page-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.ui-page-header h1 {
+  margin: 0;
+  margin-right: auto;
+}
+
+.ui-page-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Danh sách dạng bảng có đường kẻ, dùng cho project / workspace / thành viên. */
+.ui-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.ui-list > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.ui-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.ui-list > li:hover {
+  background: var(--bg-subtle);
+}
+
+.ui-empty {
+  padding: 32px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Bảng */
+.ui-table {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.ui-table th,
+.ui-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.ui-table th {
+  background: var(--bg-subtle);
+}
+
+.ui-table tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Icon trong nút */
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ui-button svg {
+  flex: none;
+}
+
+/* Nút chỉ có icon */
+.ui-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.ui-icon-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-h);
 }

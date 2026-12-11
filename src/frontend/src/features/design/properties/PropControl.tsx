@@ -96,7 +96,7 @@ export function PropControl({ name, def, value, entities, entity, routes = [], o
       return entity ? (
         <select id={`prop-${name}`} value={String(value ?? '')} onChange={(e) => onChange(e.target.value || undefined)}>
           <option value="">-- chọn field --</option>
-          {fieldChoices(entity, def.numeric, def.includeSystem).map((f) => <option key={f} value={f}>{f}</option>)}
+          {fieldChoices(entity, def.numeric, def.includeSystem, def.kinds).map((f) => <option key={f} value={f}>{f}</option>)}
         </select>
       ) : (
         <span className="hint">Chọn entity trước</span>

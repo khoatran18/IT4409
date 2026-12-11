@@ -68,3 +68,63 @@ export function computeStat(
       return Math.max(...numbers)
   }
 }
+
+export interface GroupStat {
+  /** Giá trị gom nhóm (id với field ref, `YYYY-MM` với field date) */
+  key: string
+  /** Nhãn hiển thị */
+  label: string
+  /** Kết quả metric của nhóm; null khi nhóm không có giá trị số (avg, min, max) */
+  value: number | null
+}
+
+/** Số nhóm tối đa trả về, trùng với giới hạn của `/stats/group` ở app sinh ra. */
+export const MAX_GROUPS = 50
+
+export const GROUPABLE_TYPES = ['enum', 'ref', 'boolean', 'string', 'date'] as const
+
+const EMPTY_LABEL = '(trống)'
+
+function groupOf(field: Field, cell: unknown): { key: string; label: string } {
+  if (cell === undefined || cell === null || cell === '') return { key: '', label: EMPTY_LABEL }
+  if (field.type === 'boolean') return { key: String(cell), label: cell === true || cell === 'true' ? 'Có' : 'Không' }
+  if (field.type === 'date') {
+    const month = String(cell).slice(0, 7)
+    return { key: month, label: month }
+  }
+  return { key: String(cell), label: String(cell) }
+}
+
+/**
+ * Gom hàng mẫu theo một field phân loại rồi tính metric cho từng nhóm, cùng quy tắc với `/stats/group` của app sinh ra:
+ * field date gom theo tháng và xếp theo thời gian, các field khác xếp theo giá trị giảm dần; tối đa MAX_GROUPS nhóm.
+ */
+export function computeGroups(
+  entity: Entity,
+  rows: SampleRow[],
+  groupBy: string,
+  metric: StatMetric,
+  field: string | undefined,
+  filter?: { field: string; value: string },
+): GroupStat[] {
+  const by = entity.fields.find((f) => f.name === groupBy && (GROUPABLE_TYPES as readonly string[]).includes(f.type))
+  if (!by) return []
+  const scoped = filter && filter.field && filter.value !== '' ? applyFilters(entity, rows, { [filter.field]: filter.value }) : rows
+  const buckets = new Map<string, { label: string; rows: SampleRow[] }>()
+  for (const row of scoped) {
+    const { key, label } = groupOf(by, row[by.name])
+    const bucket = buckets.get(key) ?? { label, rows: [] }
+    bucket.rows.push(row)
+    buckets.set(key, bucket)
+  }
+  const groups = [...buckets.entries()].map(([key, bucket]) => ({
+    key,
+    label: bucket.label,
+    value: computeStat(entity, bucket.rows, metric, field),
+  }))
+  const ordered =
+    by.type === 'date'
+      ? groups.sort((a, b) => a.key.localeCompare(b.key))
+      : groups.sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity) || a.label.localeCompare(b.label))
+  return ordered.slice(0, MAX_GROUPS)
+}

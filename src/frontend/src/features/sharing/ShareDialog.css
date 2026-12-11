@@ -1,0 +1,62 @@
+.share-dialog {
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+}
+
+.share-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.share-dialog h2,
+.share-dialog h3 {
+  margin: 0 0 8px;
+}
+
+.share-dialog header h2 {
+  margin: 0;
+}
+
+.share-dialog__add {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.share-dialog__add .ui-field {
+  margin-bottom: 0;
+}
+
+.share-dialog__hint {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.share-dialog__grants,
+.share-dialog__audit {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+.share-dialog__grants li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.share-dialog__audit li {
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: 3px 0;
+}

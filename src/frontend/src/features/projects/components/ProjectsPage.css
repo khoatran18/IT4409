@@ -1,0 +1,40 @@
+.project-create-card {
+  margin-bottom: 20px;
+  padding: 16px 20px;
+}
+
+.project-create {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.project-create .ui-field {
+  margin-bottom: 0;
+}
+
+.project-create .ui-input {
+  min-width: 260px;
+}
+
+.project-filter {
+  max-width: 260px;
+}
+
+.project-list__main {
+  display: flex;
+  flex-direction: column;
+  margin-right: auto;
+  min-width: 0;
+}
+
+.project-list__name {
+  color: var(--text-h);
+  font-weight: 500;
+}
+
+.project-list__meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}

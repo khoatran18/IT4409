@@ -1,6 +1,8 @@
-/* Shared baseline for generated apps; component layout remains inline. */
+/* Giao diện chung của ứng dụng; component dùng style nội tuyến cho bố cục, phần còn lại ở đây. */
 :root {
-  --accent: #2563eb;
+  --accent: {{theme.accent}};
+  --radius: {{theme.radius}}px;
+  --radius-lg: {{theme.radius}}px;
   --border: #d9dde3;
   --muted: #5b6472;
   --danger: #b91c1c;
@@ -32,10 +34,11 @@ h2,
 h3 {
   margin-top: 0;
 }
+
 button {
   padding: 5px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: #fff;
   font: inherit;
   cursor: pointer;
@@ -68,7 +71,7 @@ textarea {
   box-sizing: border-box;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: #fff;
   font: inherit;
 }
@@ -83,6 +86,7 @@ textarea:focus {
 input[type='checkbox'] {
   padding: 0;
 }
+
 table {
   background: #fff;
 }

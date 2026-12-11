@@ -5,6 +5,7 @@ import type { HelperOptions } from 'handlebars';
 export const FRONTEND_COMPONENTS = [
   'Button',
   'Card',
+  'Chart',
   'Checkbox',
   'Container',
   'Form',

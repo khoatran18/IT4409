@@ -43,6 +43,8 @@ export const inventorySample: ProjectSchema = {
     {
       name: 'Product',
       ownerOnly: false,
+      // hook phía server: tự ghi nhật ký kho vào StockLog khi tạo, sửa, xóa sản phẩm
+      hooks: { afterCreate: 'log-create', afterUpdate: 'log-update', afterDelete: 'log-delete' },
       fields: [
         { name: 'name', type: 'string', required: true },
         { name: 'sku', type: 'string', required: true, unique: true },
@@ -72,6 +74,14 @@ export const inventorySample: ProjectSchema = {
         { name: 'active', type: 'boolean', required: true, default: true },
       ],
     },
+    {
+      name: 'StockLog',
+      ownerOnly: false,
+      fields: [
+        { name: 'note', type: 'string', required: true },
+        { name: 'quantity', type: 'number' },
+      ],
+    },
   ],
   roles: ['admin', 'user', 'manager'],
   auth: { allowSelfRegister: true },
@@ -85,6 +95,8 @@ export const inventorySample: ProjectSchema = {
       route: '/products',
       title: 'Sản phẩm',
       requireRole: ['admin', 'manager', 'user'],
+      // mở trang thì cảnh báo số sản phẩm sắp hết hàng
+      events: { onLoad: 'low-stock' },
       components: [
         { id: 'products-heading', type: 'Heading', props: { text: 'Kho hàng' } },
         {
@@ -98,6 +110,12 @@ export const inventorySample: ProjectSchema = {
           props: { text: 'Thêm sản phẩm' },
           events: { onClick: 'go-new-product' },
         },
+        {
+          id: 'products-purge',
+          type: 'Button',
+          props: { text: 'Dọn sản phẩm hết hàng', variant: 'secondary' },
+          events: { onClick: 'purge-empty' },
+        },
       ],
     },
     {
@@ -107,12 +125,108 @@ export const inventorySample: ProjectSchema = {
       requireRole: ['admin', 'manager'],
       components: [{ id: 'product-form', type: 'Form', props: { entity: 'Product', mode: 'create' } }],
     },
+    {
+      id: 'dashboard',
+      route: '/dashboard',
+      title: 'Dashboard',
+      requireRole: ['admin', 'manager'],
+      components: [
+        { id: 'dashboard-heading', type: 'Heading', props: { text: 'Tổng quan kho hàng' } },
+        {
+          id: 'dashboard-stats',
+          type: 'Container',
+          props: { direction: 'row', gap: 16, wrap: true },
+          children: [
+            { id: 'stat-count', type: 'Stat', props: { entity: 'Product', metric: 'count', label: 'Tổng số sản phẩm' } },
+            { id: 'stat-value', type: 'Stat', props: { entity: 'Product', metric: 'sum', field: 'price', label: 'Tổng giá niêm yết' } },
+            { id: 'stat-stock', type: 'Stat', props: { entity: 'Product', metric: 'sum', field: 'quantity', label: 'Tổng tồn kho' } },
+          ],
+        },
+        {
+          id: 'chart-category',
+          type: 'Chart',
+          props: { entity: 'Product', groupBy: 'category', metric: 'count', chartType: 'bar', title: 'Số sản phẩm theo loại' },
+        },
+        {
+          id: 'chart-stock',
+          type: 'Chart',
+          props: { entity: 'Product', groupBy: 'category', metric: 'sum', field: 'quantity', chartType: 'pie', title: 'Tồn kho theo loại' },
+        },
+        {
+          id: 'chart-release',
+          type: 'Chart',
+          props: { entity: 'Product', groupBy: 'releasedAt', metric: 'count', chartType: 'line', title: 'Sản phẩm phát hành theo tháng' },
+        },
+      ],
+    },
   ],
   workflows: [
     {
       id: 'go-new-product',
       nodes: [{ id: 'n1', type: 'navigate', config: { to: '/products/new' } }],
       edges: [],
+    },
+    {
+      // đếm sản phẩm có tồn kho dưới 30 rồi cảnh báo (For each + Set variable + Condition + nội suy)
+      id: 'low-stock',
+      nodes: [
+        { id: 'n1', type: 'callApi', config: { entity: 'Product', op: 'list' } },
+        { id: 'n2', type: 'forEach', config: { list: 'result' } },
+        { id: 'n3', type: 'condition', config: { source: 'item', field: 'quantity', operator: 'lt', value: '30' } },
+        { id: 'n4', type: 'setVariable', config: { name: 'low', mode: 'add', value: '1' } },
+        { id: 'n5', type: 'condition', config: { source: 'vars', field: 'low', operator: 'gt', value: '0' } },
+        { id: 'n6', type: 'showMessage', config: { kind: 'info', text: 'Có {{vars.low}} sản phẩm sắp hết hàng (tồn kho dưới 30)' } },
+      ],
+      edges: [
+        { from: 'n1', to: 'n2' },
+        { from: 'n2', to: 'n3', branch: 'body' },
+        { from: 'n3', to: 'n4', branch: 'true' },
+        { from: 'n2', to: 'n5', branch: 'done' },
+        { from: 'n5', to: 'n6', branch: 'true' },
+      ],
+    },
+    {
+      // Hook phía server (chạy trên backend của app sinh ra, không dùng cho giao diện)
+      id: 'log-create',
+      nodes: [
+        { id: 'n1', type: 'callApi', config: { entity: 'StockLog', op: 'create', payload: ['note=Thêm sản phẩm {{values.name}}', 'quantity={{values.quantity}}'] } },
+      ],
+      edges: [],
+    },
+    {
+      // chỉ ghi nhật ký cảnh báo khi tồn kho dưới 10
+      id: 'log-update',
+      nodes: [
+        { id: 'n1', type: 'condition', config: { field: 'quantity', operator: 'lt', value: '10' } },
+        { id: 'n2', type: 'callApi', config: { entity: 'StockLog', op: 'create', payload: ['note=Tồn kho thấp: {{values.name}}', 'quantity={{values.quantity}}'] } },
+      ],
+      edges: [{ from: 'n1', to: 'n2', branch: 'true' }],
+    },
+    {
+      id: 'log-delete',
+      nodes: [
+        { id: 'n1', type: 'callApi', config: { entity: 'StockLog', op: 'create', payload: ['note=Xóa sản phẩm {{values.name}} (#{{params.id}})', 'quantity=0'] } },
+      ],
+      edges: [],
+    },
+    {
+      // hỏi xác nhận rồi xóa từng sản phẩm hết hàng (Confirm + For each + idSource item)
+      id: 'purge-empty',
+      nodes: [
+        { id: 'n1', type: 'confirm', config: { text: 'Xóa mọi sản phẩm hết hàng (tồn kho bằng 0)?' } },
+        { id: 'n2', type: 'callApi', config: { entity: 'Product', op: 'list' } },
+        { id: 'n3', type: 'forEach', config: { list: 'result' } },
+        { id: 'n4', type: 'condition', config: { source: 'item', field: 'quantity', operator: 'eq', value: '0' } },
+        { id: 'n5', type: 'callApi', config: { entity: 'Product', op: 'delete', idSource: 'item' } },
+        { id: 'n6', type: 'showMessage', config: { text: 'Đã dọn xong sản phẩm hết hàng' } },
+      ],
+      edges: [
+        { from: 'n1', to: 'n2', branch: 'true' },
+        { from: 'n2', to: 'n3' },
+        { from: 'n3', to: 'n4', branch: 'body' },
+        { from: 'n4', to: 'n5', branch: 'true' },
+        { from: 'n3', to: 'n6', branch: 'done' },
+      ],
     },
   ],
 };

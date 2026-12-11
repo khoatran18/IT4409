@@ -1,19 +1,25 @@
 import { Background, Controls, ReactFlow, type Connection, type Edge, type EdgeChange, type NodeChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useMemo, useState } from 'react'
-import { listNodes } from '../../core/registry'
+import { Server } from 'lucide-react'
+import { isServerNode, listNodes } from '../../core/registry'
 import {
   addNode,
   addWorkflow,
+  branchLabel,
   connect,
   disconnect,
   executionOrder,
+  hookUsage,
   removeNode,
   removeWorkflow,
+  type Branch,
   useSchemaStore,
   validateWorkflow,
 } from '../../core/schema-store'
+import { useTheme } from '../../shared/theme'
 import { applyToProject } from './actions'
+import { NodeIcon } from './NodeIcon'
 import { layoutNodes, type Point } from './layout'
 import { NodeConfigPanel } from './NodeConfigPanel'
 import { nodeSummary } from './summary'
@@ -37,10 +43,12 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
   const [selectedNodeId, setSelectedNodeId] = useState<string>()
   const [moved, setMoved] = useState<Record<string, Point>>({})
   const [notice, setNotice] = useState('')
+  const [theme] = useTheme()
 
   const workflow = project.workflows.find((w) => w.id === workflowId) ?? project.workflows[0]
   const issues = useMemo(() => (workflow ? validateWorkflow(workflow, project) : []), [workflow, project])
   const selected = workflow?.nodes.find((n) => n.id === selectedNodeId)
+  const hooks = workflow ? hookUsage(project, workflow.id) : []
 
   const { nodes, edges } = useMemo(() => {
     if (!workflow) return { nodes: [] as WorkflowFlowNode[], edges: [] as Edge[] }
@@ -64,7 +72,7 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
         source: e.from,
         target: e.to,
         sourceHandle: e.branch,
-        label: e.branch,
+        label: e.branch ? branchLabel(workflow.nodes.find((n) => n.id === e.from)?.type ?? '', e.branch) : undefined,
       })),
     }
   }, [workflow, moved, selectedNodeId, issues])
@@ -107,7 +115,7 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
 
   function onConnect(connection: Connection) {
     if (!workflow) return
-    const branch = connection.sourceHandle === 'true' || connection.sourceHandle === 'false' ? connection.sourceHandle : undefined
+    const branch = (connection.sourceHandle ?? undefined) as Branch | undefined
     const result = connect(useSchemaStore.getState().project, workflow.id, connection.source, connection.target, branch)
     setNotice(result.error ?? '')
     if (!result.error) applyToProject(() => result.project)
@@ -130,6 +138,11 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
             <li key={w.id} className="page-item">
               <button type="button" className={w.id === workflow?.id ? 'wf-item wf-item-current' : 'wf-item'} onClick={() => select(w.id)}>
                 {w.id} <span className="hint">({w.nodes.length} node)</span>
+                {hookUsage(project, w.id).length > 0 && (
+                  <span className="wf-badge" title="Chạy trên server như hook của entity">
+                    <Server size={12} aria-hidden /> server
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -155,8 +168,14 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
             <ul className="wf-palette">
               {listNodes().map((def) => (
                 <li key={def.type}>
-                  <button type="button" title={def.description} onClick={() => add(def.type)}>
-                    + {def.label}
+                  <button
+                    type="button"
+                    title={hooks.length > 0 && !isServerNode(def.type) ? `${def.label} chỉ chạy ở trình duyệt, không dùng trong hook phía server` : def.description}
+                    disabled={hooks.length > 0 && !isServerNode(def.type)}
+                    onClick={() => add(def.type)}
+                  >
+                    <NodeIcon type={def.type} />
+                    <span>+ {def.label}</span>
                   </button>
                 </li>
               ))}
@@ -168,12 +187,19 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
       <section className="wf-main">
         {workflow ? (
           <>
+            {hooks.length > 0 && (
+              <p className="wf-server-note" role="note">
+                <Server size={14} aria-hidden /> Workflow này chạy <strong>trên server</strong> sau khi {hooks.map((h) => `${h.entity}.${h.event}`).join(', ')} thành công, với quyền hệ thống. Dùng{' '}
+                <code>{'{{values.field}}'}</code> (bản ghi), <code>{'{{params.id}}'}</code> và <code>{'{{params.event}}'}</code>. Chỉ có Call API, Condition, Set variable và For each; Preview không mô phỏng hook.
+              </p>
+            )}
             <div className="wf-flow">
               <ReactFlow
                 key={`${workflow.id}-${workflow.nodes.length}`}
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={nodeTypes}
+                colorMode={theme}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
@@ -181,7 +207,7 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
                 onPaneClick={() => setSelectedNodeId(undefined)}
                 deleteKeyCode={['Backspace', 'Delete']}
                 fitView
-                fitViewOptions={{ maxZoom: 1, padding: 0.3 }}
+                fitViewOptions={{ maxZoom: 1, minZoom: 0.7, padding: 0.1 }}
               >
                 <Background />
                 <Controls />

@@ -3,6 +3,9 @@ import { generate } from '../../../generator/pipeline';
 import { generateWithoutValidation, kitchenSinkSample } from './fixtures';
 import { hasUnrenderedHandlebars } from './render-helper';
 
+/** File chép nguyên văn (không qua Handlebars); chú thích của nó có ví dụ cú pháp `{{...}}` nên bỏ qua kiểm tra này. */
+const STATIC_RUNTIME = 'frontend/src/workflows/runtime.ts';
+
 const frontendFiles = async (schema: typeof schoolAdminSample) =>
   (await generate(schema)).filter((f) => f.path.startsWith('frontend/'));
 
@@ -28,6 +31,7 @@ describe('FE sinh ra từ generator thật', () => {
       ...[
         'Button',
         'Card',
+        'Chart',
         'Checkbox',
         'Container',
         'Form',
@@ -56,8 +60,8 @@ describe('FE sinh ra từ generator thật', () => {
       'frontend/src/runtime/props.ts',
       'frontend/src/styles.css',
       'frontend/src/types/student.ts',
-      'frontend/src/workflows/conditions.ts',
       'frontend/src/workflows/index.ts',
+      'frontend/src/workflows/runtime.ts',
       'frontend/src/workflows/types.ts',
       'frontend/tsconfig.json',
       'frontend/vite.config.ts',
@@ -84,6 +88,7 @@ describe('FE sinh ra từ generator thật', () => {
     ['inventory', inventorySample],
   ])('%s: không còn {{ hay [object Object]', async (_name, schema) => {
     for (const file of await frontendFiles(schema)) {
+      if (file.path === STATIC_RUNTIME) continue;
       expect(hasUnrenderedHandlebars(file.content)).toBe(false);
       expect(file.content).not.toContain('[object Object]');
     }
@@ -169,6 +174,16 @@ describe('trang kéo thả sinh JSX thật', () => {
     expect(code).toContain("ctx.navigate('/students/new')");
   });
 
+  it('thông báo workflow nằm ở layout nên còn hiện sau khi chuyển trang', async () => {
+    const files = await frontendFiles(schoolAdminSample);
+    const read = (path: string) => files.find((f) => f.path === `frontend/${path}`)!.content;
+    expect(read('src/layout/AppLayout.tsx')).toContain('<MessageProvider>');
+    expect(read('src/pages/StudentsPage.tsx')).not.toContain('MessageProvider');
+    const state = read('src/runtime/PageState.tsx');
+    const pageProvider = state.slice(state.indexOf('export function PageStateProvider'), state.indexOf('export function usePageState'));
+    expect(pageProvider).not.toContain('toast');
+  });
+
   it('Register chỉ có khi bật đăng ký tự do; có thì App, Login và AuthContext nối với nó', async () => {
     const without = (await frontendFiles(schoolAdminSample)).map((f) => f.path);
     expect(without).not.toContain('frontend/src/auth/RegisterPage.tsx');
@@ -227,10 +242,42 @@ describe('trang kéo thả sinh JSX thật', () => {
 
     it('không còn cú pháp Handlebars hay [object Object] trong file nào', () => {
       for (const file of files) {
+        if (file.path === STATIC_RUNTIME) continue;
         // `{{y}}` là chuỗi người dùng nhập có chủ ý (xem fixtures), phải còn nguyên dạng chuỗi
         expect(hasUnrenderedHandlebars(file.content.replaceAll('{{y}}', ''))).toBe(false);
         expect(file.content).not.toContain('[object Object]');
       }
+    });
+
+    it('Chart: import component, gọi statsBy và giá trị người dùng chỉ là literal', () => {
+      const overview = read('src/pages/OverviewPage.tsx');
+      expect(overview).toContain("import Chart from '../components/Chart'");
+      expect(overview).toContain('Đơn theo "trạng thái" </script> ${x}');
+      expect(overview).toMatch(/chartType: 'pie'/);
+      const chart = read('src/components/Chart.tsx');
+      expect(chart).toMatch(/\.statsBy\(/);
+      expect(read('src/api/order.api.ts')).toContain('/stats/group');
+      expect(read('src/lib/entities.ts')).toContain('statsBy: (params: GroupStatsParams)');
+    });
+
+    it('trang có onLoad render PageLoad với events của trang; trang khác thì không', () => {
+      const dashboard = read('src/pages/DashboardPage.tsx');
+      expect(dashboard).toContain("import { PageLoad, PageStateProvider } from '../runtime/PageState'");
+      expect(dashboard).toMatch(/<PageLoad events=\{\{\s*onLoad:\s*['"]wf2['"]\s*\}\} \/>/);
+      expect(read('src/pages/OverviewPage.tsx')).not.toContain('PageLoad');
+      expect(read('src/runtime/PageState.tsx')).toContain('export function PageLoad');
+      expect(read('src/runtime/PageState.tsx')).toContain('confirm: askConfirm');
+    });
+
+    it('workflow dùng node mới sinh code biên dịch từ runtime, kèm ép kiểu payload theo field của Order', () => {
+      const wf = read('src/workflows/index.ts');
+      expect(wf).toContain("from './runtime'");
+      expect(wf).toContain('for (let i = 0; i < items.length; i++)');
+      expect(wf).toMatch(/await ctx\.confirm\(\s*interpolate\(/);
+      expect(wf).toMatch(/assignVariable\(\s*scope\.vars,/);
+      expect(wf).toMatch(/setTimeout\(resolve, delayMs\(/);
+      expect(wf).toMatch(/total: 'number'/);
+      expect(wf).toContain('Tổng {{vars.sum}} "đồng" </script> ${x}, tiếp tục?');
     });
 
     it('quan hệ: types, fields, form, list và API errors xử lý ref', () => {

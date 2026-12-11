@@ -1,0 +1,29 @@
+.generate-tab section {
+  margin-bottom: 28px;
+  max-width: 640px;
+}
+
+.generate-issues {
+  padding-left: 20px;
+}
+
+.generate-form {
+  max-width: 360px;
+}
+
+.generate-form .ui-field {
+  margin-bottom: 12px;
+}
+
+.generate-error {
+  color: var(--danger);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.generate-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}

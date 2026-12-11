@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import {
   addPage,
+  addWorkflow,
   createPageFromEntity,
   findComponent,
   movePage,
   removePage,
   renamePage,
+  setPageEvent,
   setRequireRole,
   setRoute,
   useSchemaStore,
@@ -16,6 +18,8 @@ import {
 interface PagesPanelProps {
   pageId: string | undefined
   onSelect: (pageId: string) => void
+  /** Mở workflow trong tab Workflow (dùng cho sự kiện onLoad của trang) */
+  onOpenWorkflow?: (id: string) => void
 }
 
 interface TextFieldProps {
@@ -48,7 +52,7 @@ function applyProject(project: PageResult['project']) {
   useSchemaStore.setState({ project, selectedId: selectedId && findComponent(project, selectedId) ? selectedId : null })
 }
 
-export function PagesPanel({ pageId, onSelect }: PagesPanelProps) {
+export function PagesPanel({ pageId, onSelect, onOpenWorkflow }: PagesPanelProps) {
   const project = useSchemaStore((s) => s.project)
   const [notice, setNotice] = useState<{ text: string; error: boolean }>()
   const [entityName, setEntityName] = useState('')
@@ -112,6 +116,7 @@ export function PagesPanel({ pageId, onSelect }: PagesPanelProps) {
           <select aria-label="Loại trang" value={kind} onChange={(e) => setKind(e.target.value as PageKind)}>
             <option value="list">Danh sách (List)</option>
             <option value="form">Biểu mẫu (Form)</option>
+            <option value="dashboard">Dashboard (thống kê + biểu đồ)</option>
           </select>
           <button type="button" onClick={() => apply(createPageFromEntity(project, entity, kind), true)}>
             Tạo trang
@@ -138,6 +143,38 @@ export function PagesPanel({ pageId, onSelect }: PagesPanelProps) {
             value={page.route}
             onCommit={(v) => apply(setRoute(project, page.id, v))}
           />
+          <div className="prop">
+            <label htmlFor="page-onload">Workflow khi mở trang (onLoad)</label>
+            <select
+              id="page-onload"
+              value={page.events?.onLoad ?? ''}
+              onChange={(e) => apply(setPageEvent(project, page.id, 'onLoad', e.target.value || undefined))}
+            >
+              <option value="">-- không --</option>
+              {project.workflows.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.id}
+                </option>
+              ))}
+            </select>
+            <div className="prop-event-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  const created = addWorkflow(project)
+                  apply(setPageEvent(created.project, page.id, 'onLoad', created.id))
+                  if (created.id) onOpenWorkflow?.(created.id)
+                }}
+              >
+                Tạo workflow cho trang
+              </button>
+              {page.events?.onLoad && onOpenWorkflow && (
+                <button type="button" onClick={() => onOpenWorkflow(page.events!.onLoad)}>
+                  Mở workflow của trang
+                </button>
+              )}
+            </div>
+          </div>
           <div className="prop">
             <span>Role được xem (không chọn = mọi người)</span>
             <div className="prop-checks">

@@ -7,6 +7,7 @@ import {
   inventorySample,
   schoolAdminSample,
   shopSample,
+  type ProjectSchema,
 } from '@codeflow/schema';
 import { generate } from './pipeline';
 import { buildContext } from './steps/build-context';
@@ -35,8 +36,10 @@ describe('generator pipeline', () => {
       'backend/src/middleware/auth.ts',
       'backend/src/middleware/errorHandler.ts',
       'backend/src/middleware/logger.ts',
+      'backend/src/middleware/loginLockout.ts',
       'backend/src/middleware/rateLimit.ts',
       'backend/src/middleware/rbac.ts',
+      'backend/src/middleware/securityHeaders.ts',
       'backend/src/middleware/validate.ts',
       'backend/src/modules/auth/auth.routes.ts',
       'backend/src/modules/auth/auth.schema.ts',
@@ -71,6 +74,7 @@ describe('generator pipeline', () => {
       ...[
         'Button',
         'Card',
+        'Chart',
         'Checkbox',
         'Container',
         'Form',
@@ -99,8 +103,8 @@ describe('generator pipeline', () => {
       'frontend/src/runtime/props.ts',
       'frontend/src/styles.css',
       'frontend/src/types/student.ts',
-      'frontend/src/workflows/conditions.ts',
       'frontend/src/workflows/index.ts',
+      'frontend/src/workflows/runtime.ts',
       'frontend/src/workflows/types.ts',
       'frontend/tsconfig.json',
       'frontend/vite.config.ts',
@@ -121,14 +125,8 @@ describe('generator pipeline', () => {
     ).toBe(false);
   });
 
-  it('sinh trang kéo thả và workflow từ schema', async () => {
-    const files = await generate(schoolAdminSample);
-    const get = (path: string) => files.find((file) => file.path === path)!.content;
-    const page = get('frontend/src/pages/StudentsPage.tsx');
-    expect(page).toContain("import Table from '../components/Table'");
-    expect(page).toContain('<Table');
-    expect(page).toContain("onClick: 'wf1'");
-    expect(get('frontend/src/workflows/index.ts')).toContain('wf1: workflow0');
+  it('khớp snapshot', async () => {
+    expect(await generate(schoolAdminSample)).toMatchSnapshot();
   });
 
   it('khớp snapshot với schema mẫu thứ hai', async () => {
@@ -312,6 +310,103 @@ describe('generator pipeline', () => {
       ]);
     });
   });
+  describe('middleware tùy chỉnh', () => {
+    const build = async (middleware: ProjectSchema['middleware']) => {
+      const files = await generate({ ...schoolAdminSample, middleware });
+      const get = (path: string) => files.find((f) => f.path === path)?.content;
+      return { files, get };
+    };
+
+    it('mặc định: header bảo mật, logger, rate limit và khóa đăng nhập bật, CORS tắt', async () => {
+      const { files, get } = await build(undefined);
+      const paths = files.map((f) => f.path);
+      expect(paths).toContain('backend/src/middleware/securityHeaders.ts');
+      expect(paths).toContain('backend/src/middleware/loginLockout.ts');
+      expect(paths).not.toContain('backend/src/middleware/cors.ts');
+      const app = get('backend/src/app.ts')!;
+      expect(app).toContain('app.use(securityHeaders)');
+      expect(app).toContain('app.use(logger)');
+      expect(app).toContain('rateLimit(env.RATE_LIMIT_PER_MIN)');
+      expect(app).not.toContain('app.use(cors)');
+      expect(app).not.toContain('middleware/cors');
+    });
+
+    it('tắt từng middleware thì bỏ khỏi app và không sinh file thừa', async () => {
+      const { files, get } = await build({
+        logger: { enabled: false },
+        rateLimit: { enabled: false },
+        securityHeaders: { enabled: false },
+        loginLockout: { enabled: false },
+      });
+      const paths = files.map((f) => f.path);
+      expect(paths).not.toContain('backend/src/middleware/securityHeaders.ts');
+      expect(paths).not.toContain('backend/src/middleware/loginLockout.ts');
+      const app = get('backend/src/app.ts')!;
+      expect(app).not.toContain('app.use(securityHeaders)');
+      expect(app).not.toContain('middleware/securityHeaders');
+      expect(app).not.toContain('app.use(logger)');
+      expect(app).not.toContain('rateLimit(');
+      const routes = get('backend/src/modules/auth/auth.routes.ts')!;
+      expect(routes).not.toContain('assertNotLocked');
+      expect(routes).toContain('const strictLimit: RequestHandler');
+      expect(get('.env.example')).not.toContain('RATE_LIMIT_PER_MIN');
+      expect(get('docker-compose.yml')).not.toContain('LOCKOUT_');
+    });
+
+    it('bật CORS: sinh cors.ts, gắn vào app và ghi origin vào .env, compose, env.ts', async () => {
+      const origins = ['https://app.example.com', 'http://localhost:5173'];
+      const { files, get } = await build({ cors: { enabled: true, origins } });
+      expect(files.map((f) => f.path)).toContain(
+        'backend/src/middleware/cors.ts',
+      );
+      expect(get('backend/src/app.ts')).toContain('app.use(cors)');
+      const list = origins.join(',');
+      expect(get('.env.example')).toContain(`CORS_ORIGIN=${list}`);
+      expect(get('docker-compose.yml')).toContain(
+        `CORS_ORIGIN: \${CORS_ORIGIN:-${list}}`,
+      );
+      expect(get('backend/src/config/env.ts')).toContain(list);
+    });
+
+    it('ghi giá trị số và thời hạn token vào env.ts, .env.example, compose', async () => {
+      const { get } = await build({
+        rateLimit: { perMinute: 250, loginPerMinute: 4 },
+        loginLockout: { maxAttempts: 3, lockMinutes: 30 },
+        session: { accessTtl: '30m', refreshTtl: '14d' },
+      });
+      const env = get('backend/src/config/env.ts')!;
+      expect(env).toContain(
+        'RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(250)',
+      );
+      expect(env).toContain('.default(4)');
+      expect(env).toContain(
+        'LOCKOUT_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(3)',
+      );
+      expect(env).toContain("ttl.default('30m')");
+      expect(env).toContain("ttl.default('14d')");
+      expect(get('.env.example')).toContain('JWT_ACCESS_TTL=30m');
+      expect(get('docker-compose.yml')).toContain(
+        'RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-250}',
+      );
+      expect(get('README.md')).toContain('3 lần, khóa 30 phút');
+    });
+
+    it('bật CORS mà không có origin bị validator từ chối; origin sai định dạng bị Zod từ chối', async () => {
+      const none = await generate({
+        ...schoolAdminSample,
+        middleware: { cors: { enabled: true, origins: [] } },
+      }).catch((e: unknown) => e);
+      expect(none).toBeInstanceOf(SchemaValidationError);
+      expect((none as SchemaValidationError).issues[0].path).toBe(
+        'middleware.cors.origins',
+      );
+      const bad = await generate({
+        ...schoolAdminSample,
+        middleware: { cors: { enabled: true, origins: ['*'] } },
+      }).catch((e: unknown) => e);
+      expect(bad).toBeInstanceOf(SchemaValidationError);
+    });
+  });
 });
 
 describe('normalize / buildContext', () => {
@@ -347,6 +442,7 @@ describe('normalize / buildContext', () => {
       Product: { admin: 'CRUD', user: 'R' },
       Category: { admin: 'CRUD', user: 'R' },
       Supplier: { admin: 'CRUD', manager: 'R' },
+      StockLog: { admin: 'CRUD', user: 'R' },
     });
   });
 
@@ -395,6 +491,57 @@ describe('normalize / buildContext', () => {
       id: 'p1',
       route: '/students',
       componentName: 'StudentsPage',
+    });
+  });
+
+  describe('theme của app sinh ra', () => {
+    const css = async (theme?: { accent?: string; radius?: number }) =>
+      (await generate({ ...schoolAdminSample, theme })).find(
+        (f) => f.path === 'frontend/src/styles.css',
+      )!.content;
+
+    it('không khai báo theme thì dùng màu xanh và bo góc mặc định', async () => {
+      const content = await css();
+      expect(content).toContain('--accent: #2563eb');
+      expect(content).toContain('--radius: 6px');
+    });
+
+    it('ghi màu nhấn và bo góc vào styles.css', async () => {
+      const content = await css({ accent: '#c4501b', radius: 12 });
+      expect(content).toContain('--accent: #c4501b');
+      expect(content).toContain('--radius: 12px');
+      expect(content).not.toContain('#2563eb');
+    });
+
+    it('component dùng biến CSS thay vì màu cố định', async () => {
+      const files = await generate({
+        ...schoolAdminSample,
+        theme: { accent: '#15803d' },
+      });
+      const button = files.find(
+        (f) => f.path === 'frontend/src/components/Button.tsx',
+      )!;
+      expect(button.content).toContain('var(--accent)');
+      expect(button.content).not.toContain('#2563eb');
+    });
+
+    it('màu sai định dạng bị từ chối, không lọt vào CSS', async () => {
+      const err = await generate({
+        ...schoolAdminSample,
+        theme: { accent: 'red; } body { display:none' },
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SchemaValidationError);
+      expect((err as SchemaValidationError).issues[0].path).toBe(
+        'theme.accent',
+      );
+    });
+
+    it('bo góc ngoài 0..16 bị từ chối', async () => {
+      const err = await generate({
+        ...schoolAdminSample,
+        theme: { radius: 40 },
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SchemaValidationError);
     });
   });
 });

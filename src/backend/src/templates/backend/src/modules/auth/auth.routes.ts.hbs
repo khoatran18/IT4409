@@ -1,7 +1,13 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { authenticate, currentUser } from '../../middleware/auth';
 import { env } from '../../config/env';
+{{#if middleware.loginLockout.enabled}}
+import { HttpError } from '../../middleware/errorHandler';
+import { assertNotLocked, clearFailures, lockoutKey, recordFailure } from '../../middleware/loginLockout';
+{{/if}}
+{{#if middleware.rateLimit.enabled}}
 import { rateLimit } from '../../middleware/rateLimit';
+{{/if}}
 import { validateBody } from '../../middleware/validate';
 import * as schema from './auth.schema';
 import * as service from './auth.service';
@@ -9,10 +15,28 @@ import * as service from './auth.service';
 export const authRouter = Router();
 
 // Đăng nhập, đăng ký, làm mới token dùng giới hạn chặt hơn giới hạn chung
+{{#if middleware.rateLimit.enabled}}
 const strictLimit = rateLimit(env.LOGIN_RATE_LIMIT_PER_MIN);
+{{else}}
+const strictLimit: RequestHandler = (_req, _res, next) => next();
+{{/if}}
 
 authRouter.post('/login', strictLimit, validateBody(schema.loginSchema), async (req: Request, res: Response) => {
+{{#if middleware.loginLockout.enabled}}
+  const key = lockoutKey(req.body.email, req.ip);
+  assertNotLocked(key);
+  try {
+    const data = await service.login(req.body.email, req.body.password);
+    clearFailures(key);
+    res.json({ data });
+  } catch (error) {
+    // Chỉ sai email/mật khẩu (401) mới tính; tài khoản bị khóa (403) hay lỗi hệ thống thì không
+    if (error instanceof HttpError && error.status === 401) recordFailure(key);
+    throw error;
+  }
+{{else}}
   res.json({ data: await service.login(req.body.email, req.body.password) });
+{{/if}}
 });
 {{#if auth.allowSelfRegister}}
 

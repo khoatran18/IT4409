@@ -6,7 +6,7 @@ import { oneOf, str, type Props } from '../runtime/props'
 
 const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const
 
-const cardStyle: CSSProperties = { border: '1px solid #ddd', borderRadius: 8, padding: 16, minWidth: 160 }
+const cardStyle: CSSProperties = { border: '1px solid #ddd', borderRadius: 'var(--radius-lg)', padding: 16, minWidth: 160 }
 const labelStyle: CSSProperties = { fontSize: 13, color: '#666' }
 const valueStyle: CSSProperties = { fontSize: 28, fontWeight: 600 }
 const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }

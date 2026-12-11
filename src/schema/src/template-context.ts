@@ -1,4 +1,4 @@
-import type { Database, FieldType, ProjectSchema } from './project-schema';
+import type { Database, FieldType, ProjectSchema, ResolvedMiddleware, Theme } from './project-schema';
 
 /**
  * Hợp đồng giữa generator (A) và template (A viết BE, B viết FE).
@@ -44,6 +44,8 @@ export interface EntityContext extends NameForms {
   fields: FieldContext[];
   /** Quyền theo role, ví dụ { admin: 'CRUD', user: 'R' } */
   permissions: Record<string, string>;
+  /** Hook phía server: sự kiện -> id workflow, ví dụ { afterCreate: 'wf2' } (rỗng nếu không có) */
+  hooks: Record<string, string>;
 }
 
 export interface PageContext {
@@ -53,14 +55,22 @@ export interface PageContext {
   /** Tên component React sinh ra, ví dụ StudentsPage */
   componentName: string;
   requireRole: string[];
+  /** sự kiện của trang -> id workflow, ví dụ { onLoad: 'wf1' } */
+  events: Record<string, string>;
 }
 
 export interface TemplateContext {
   project: { name: string; kebabName: string; version: number };
   db: { id: Database };
   auth: { allowSelfRegister: boolean };
+  /** Giao diện chung (đã điền mặc định) */
+  theme: Theme;
+  /** Cấu hình middleware (đã điền mặc định) */
+  middleware: ResolvedMiddleware;
   roles: string[];
   entities: EntityContext[];
+  /** Mọi hook của mọi entity, để template sinh bảng hook và chỉ sinh file khi có hook */
+  hooks: { entity: string; event: string; workflow: string }[];
   pages: PageContext[];
   /** Schema đã normalize, dùng khi template cần duyệt cây component/workflow */
   schema: ProjectSchema;

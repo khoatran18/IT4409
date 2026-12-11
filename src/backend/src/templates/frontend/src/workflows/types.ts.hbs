@@ -7,4 +7,6 @@ export interface WorkflowContext {
   params?: Record<string, unknown>
   navigate: (to: string) => void
   message: (kind: MessageKind, text: string) => void
+  /** Hỏi người dùng Có/Không (node Confirm) */
+  confirm: (text: string) => Promise<boolean>
 }

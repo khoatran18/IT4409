@@ -1,4 +1,21 @@
 import { useDraggable } from '@dnd-kit/core'
+import {
+  BarChart3,
+  Box,
+  CheckSquare,
+  Columns3,
+  FormInput,
+  Grid2x2,
+  Heading,
+  ListFilter,
+  PieChart,
+  MousePointerClick,
+  PanelTop,
+  Table2,
+  TextCursorInput,
+  Type,
+  type LucideIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 import { list, type ComponentCategory, type ComponentDef } from '../../../core/registry'
 
@@ -9,11 +26,29 @@ export interface PaletteDragData {
 
 const CATEGORIES: ComponentCategory[] = ['Layout', 'Basic', 'Data']
 
+const ICONS: Record<string, LucideIcon> = {
+  Text: Type,
+  Heading,
+  Button: MousePointerClick,
+  Input: TextCursorInput,
+  Select: ListFilter,
+  Checkbox: CheckSquare,
+  Container: Box,
+  Grid: Grid2x2,
+  Card: PanelTop,
+  Table: Table2,
+  Form: FormInput,
+  Stat: BarChart3,
+  Chart: PieChart,
+}
+
 function PaletteItem({ type, label }: { type: string; label: string }) {
+  const Icon = ICONS[type] ?? Columns3
   const data: PaletteDragData = { componentType: type, label }
   const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: `palette-${type}`, data })
   return (
     <li ref={setNodeRef} className={isDragging ? 'palette-item dragging' : 'palette-item'} {...listeners} {...attributes}>
+      <Icon size={15} aria-hidden />
       {label}
     </li>
   )

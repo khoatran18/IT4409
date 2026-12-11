@@ -14,6 +14,7 @@ function PropField(props: FieldProps) {
         {def.required && <span className="prop-required"> *</span>}
       </label>
       <PropControl {...props} />
+      {def.help && <span className="hint prop-help">{def.help}</span>}
       {invalid && <span className="prop-error">bắt buộc</span>}
       {modified && (
         <button type="button" className="prop-reset" onClick={reset}>

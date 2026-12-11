@@ -35,11 +35,24 @@ Mọi đường dẫn bắt đầu bằng `/api`, gửi `Authorization: Bearer <
 {{#each entities}}
 | `/{{this.pluralKebab}}` | CRUD {{this.pascal}}: `GET` (phân trang `page`, `pageSize`; `sort=<field>:asc`; `q=`; `filter[<field>]=`), `GET /:id`, `POST`, `PUT /:id`, `DELETE /:id` |
 | `GET /{{this.pluralKebab}}/stats?metric=count` | Thống kê (`count`, `sum`, `avg`, `min`, `max` kèm `field=` kiểu number), nhận cùng `filter[...]` |
+| `GET /{{this.pluralKebab}}/stats/group?by=<field>` | Thống kê theo nhóm cho biểu đồ (`by` là field enum, ref, boolean, string hoặc date gom theo tháng; kèm `metric`, `field`, `filter[...]`), trả tối đa 50 nhóm |
 {{/each}}
 | `GET /health` | Kiểm tra DB |
 
 Lỗi trả dạng `{ "error": { "code", "message", "details" } }`; `422` sai dữ liệu, `409` trùng giá trị unique hoặc bản ghi còn được tham chiếu.
 
+{{#if hooks.length}}
+## Hook phía server
+
+Workflow chạy trên backend sau khi thao tác ghi thành công (mã nguồn: `backend/src/workflows/index.ts`). Hook chạy với quyền hệ thống, không kích hoạt hook khác, và lỗi của hook chỉ được ghi log (`Hook thất bại`), không làm hỏng response.
+
+| Entity | Sự kiện | Workflow |
+|---|---|---|
+{{#each hooks}}
+| {{this.entity}} | `{{this.event}}` | `{{this.workflow}}` |
+{{/each}}
+
+{{/if}}
 ## Dừng
 
 - `stop.sh` / `stop.bat`: dừng, giữ dữ liệu.
@@ -54,11 +67,31 @@ Lỗi trả dạng `{ "error": { "code", "message", "details" } }`; `422` sai d�
 | `JWT_SECRET`, `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | Ký token đăng nhập |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tài khoản admin đầu tiên, chỉ được tạo khi chưa có user nào (đổi giá trị sau đó không đổi mật khẩu; dùng chức năng đổi mật khẩu) |
 | `FRONTEND_PORT` | Cổng truy cập ứng dụng (mặc định 8080) |
-| `RATE_LIMIT_PER_MIN` | Giới hạn số request mỗi phút cho mỗi IP |
-| `CORS_ORIGIN` | Chỉ cần khi frontend chạy ở origin khác |
+{{#if middleware.rateLimit.enabled}}
+| `RATE_LIMIT_PER_MIN`, `LOGIN_RATE_LIMIT_PER_MIN` | Giới hạn số request mỗi phút cho mỗi IP; đăng nhập, đăng ký và làm mới token dùng giới hạn chặt hơn |
+{{/if}}
+{{#if middleware.loginLockout.enabled}}
+| `LOCKOUT_MAX_ATTEMPTS`, `LOCKOUT_MINUTES` | Khóa tạm cặp email + IP sau số lần đăng nhập sai liên tiếp |
+{{/if}}
+{{#if middleware.cors.enabled}}
+| `CORS_ORIGIN` | Các origin được gọi API từ trình duyệt, cách nhau bằng dấu phẩy |
+{{/if}}
 | `DATABASE_URL` | Chỉ đặt khi dùng database ngoài docker compose |
 
 Cổng bị chiếm: đổi `FRONTEND_PORT` hoặc `DB_PORT` trong `.env` rồi chạy lại.
+
+## Middleware
+
+Chọn trong Studio (tab Bảo mật) khi sinh code; các giá trị số chỉnh lại được trong `.env`.
+
+| Middleware | Trạng thái |
+|---|---|
+| Ghi log và `X-Request-Id` | {{#if middleware.logger.enabled}}bật{{else}}tắt{{/if}} |
+| Giới hạn request theo IP | {{#if middleware.rateLimit.enabled}}bật ({{middleware.rateLimit.perMinute}}/phút, đăng nhập {{middleware.rateLimit.loginPerMinute}}/phút){{else}}tắt{{/if}} |
+| Header bảo mật và `Cache-Control: no-store` | {{#if middleware.securityHeaders.enabled}}bật{{else}}tắt{{/if}} |
+| CORS | {{#if middleware.cors.enabled}}bật ({{#each middleware.cors.origins}}{{#if @index}}, {{/if}}{{this}}{{/each}}){{else}}tắt (frontend và API cùng origin qua nginx){{/if}} |
+| Khóa tạm khi đăng nhập sai | {{#if middleware.loginLockout.enabled}}bật ({{middleware.loginLockout.maxAttempts}} lần, khóa {{middleware.loginLockout.lockMinutes}} phút){{else}}tắt{{/if}} |
+| Xác thực JWT, phân quyền, kiểm tra dữ liệu, xử lý lỗi | luôn bật |
 
 ## Bảo mật
 

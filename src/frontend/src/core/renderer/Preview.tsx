@@ -1,5 +1,6 @@
 import type { ComponentNode, ProjectSchema } from '@codeflow/schema'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { themeCssVars, themeOf } from '../schema-store/theme-operations'
 import { PreviewContext, type FireOptions, type PreviewContextValue } from './context'
 import { isVisibleTo } from './events'
 import { RenderChildren } from './RenderNode'
@@ -7,6 +8,11 @@ import { runWorkflow, type MessageKind } from './run-workflow'
 import { simulateApi } from './sample-api'
 import './components'
 import './renderer.css'
+
+/** Tên field khi gửi lên API (field ref gửi theo cột `<tên>Id`) -> kiểu, để ép kiểu payload của Call API. */
+function payloadTypes(entity: ProjectSchema['entities'][number] | undefined): Record<string, string> | undefined {
+  return entity && Object.fromEntries(entity.fields.map((f) => [f.type === 'ref' ? `${f.name}Id` : f.name, f.type]))
+}
 
 interface PreviewProps {
   project: ProjectSchema
@@ -39,10 +45,8 @@ export function Preview({ project, initialPageId }: PreviewProps) {
   }, [])
   const notify = useCallback((text: string, kind: MessageKind = 'info') => setMessage({ kind, text }), [])
 
-  const fire = useCallback(
-    async (node: ComponentNode, event: string, options: FireOptions = {}) => {
-      const workflowId = node.events?.[event]
-      if (!workflowId) return
+  const runById = useCallback(
+    async (workflowId: string, options: FireOptions = {}) => {
       const workflow = project.workflows.find((w) => w.id === workflowId)
       if (!workflow) return notify(`Workflow "${workflowId}" không tồn tại`, 'error')
       const run = await runWorkflow(workflow, {
@@ -50,6 +54,8 @@ export function Preview({ project, initialPageId }: PreviewProps) {
         params: options.params,
         callApi: (call) => simulateApi(project, call),
         message: (kind, text) => notify(text, kind),
+        confirm: (text) => Promise.resolve(window.confirm(text)),
+        fieldTypes: (name) => payloadTypes(project.entities.find((e) => e.name === name)),
         navigate: (to) => {
           const target = project.pages.find((p) => p.route === to)
           if (target) goTo(target.id)
@@ -61,6 +67,25 @@ export function Preview({ project, initialPageId }: PreviewProps) {
     [project, notify, values, goTo],
   )
 
+  const fire = useCallback(
+    async (node: ComponentNode, event: string, options: FireOptions = {}) => {
+      const workflowId = node.events?.[event]
+      if (workflowId) await runById(workflowId, options)
+    },
+    [runById],
+  )
+
+  // Sự kiện onLoad của trang: chạy mỗi khi mở trang (hoặc đổi role xem), không chạy lại khi ô nhập thay đổi.
+  const runnerRef = useRef(runById)
+  useEffect(() => {
+    runnerRef.current = runById
+  })
+  const onLoadId = allowed ? page?.events?.onLoad : undefined
+  const loadKey = `${page?.id}:${role}`
+  useEffect(() => {
+    if (onLoadId) void runnerRef.current(onLoadId)
+  }, [loadKey, onLoadId])
+
   const context = useMemo<PreviewContextValue>(
     () => ({ project, role, values, setValue, notify, fire }),
     [project, role, values, setValue, notify, fire],
@@ -68,7 +93,7 @@ export function Preview({ project, initialPageId }: PreviewProps) {
 
   return (
     <PreviewContext.Provider value={context}>
-      <div className="rp-app">
+      <div className="rp-app" style={themeCssVars(themeOf(project))}>
         <nav className="rp-sidebar" aria-label="Menu">
           <strong>{project.meta.name}</strong>
           <label className="rp-role">
