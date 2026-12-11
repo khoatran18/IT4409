@@ -1,0 +1,35 @@
+@startuml 13_seq_userapp_crud
+!include _style.iuml
+title UserApp: một request CRUD có phân quyền, owner-only và quan hệ ref
+autonumber
+actor "Người dùng cuối" as U
+participant "React page\n(ListPage/FormPage)" as FE
+participant "logger / rateLimit" as M1
+participant "authenticate" as A
+participant "authorize(entity, action)" as Z
+participant "validate (Zod)" as V
+participant "<entity>.service" as S
+database "DB" as DB
+
+U -> FE : Bấm Thêm đơn hàng (Order)
+FE -> M1 : POST /api/orders  {code, customerId, ...}
+M1 -> A
+A -> DB : nạp lại user theo sub của JWT
+A --> FE : 401 nếu thiếu/sai token hoặc tài khoản bị khóa
+A -> Z
+Z -> Z : permissions[Order][role] có chữ C?
+Z --> FE : 403 nếu không
+Z -> V
+V --> FE : 422 nếu sai kiểu
+V -> S : create(user, body)
+S -> DB : kiểm tra Customer(customerId) tồn tại\n(lọc ownerScope nếu Customer là ownerOnly)
+S --> FE : 422 nếu id không tồn tại
+S -> DB : INSERT (ownerId = req.user.id)
+S --> FE : 409 nếu trùng unique (P2002)
+S --> FE : 201 {id, ..., customer: {id, label}}
+FE --> U : Về danh sách, hiện tên khách hàng
+note over S
+  ownerId do server gán, bỏ qua giá trị client gửi.
+  Bản ghi của người khác trả 404.
+end note
+@enduml

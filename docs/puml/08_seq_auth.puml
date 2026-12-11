@@ -1,0 +1,40 @@
+@startuml 08_seq_auth
+!include _style.iuml
+title Xác thực Studio: đăng nhập, gọi API và refresh token xoay vòng
+autonumber
+actor User as U
+participant "Studio FE\n(shared/api client)" as FE
+participant "AuthController" as A
+participant "AuthService" as S
+database "PostgreSQL" as DB
+participant "JwtAuthGuard" as J
+
+== Đăng nhập ==
+U -> FE : email + mật khẩu
+FE -> A : POST /auth/login
+A -> S : login()
+S -> DB : tìm user theo email
+S -> S : so khớp bcrypt
+S -> DB : lưu hash SHA-256 của refresh token
+S --> FE : {accessToken (JWT), refreshToken}
+FE -> FE : lưu token (shared/api/tokens)
+
+== Gọi API ==
+FE -> J : GET /projects  (Authorization: Bearer)
+J -> J : verify JWT
+J --> FE : 200 {data}
+
+== Access token hết hạn ==
+FE -> J : GET /projects
+J --> FE : 401
+FE -> A : POST /auth/refresh {refreshToken}
+A -> S : refresh()
+S -> DB : tra theo hash, kiểm tra hạn / revokedAt
+S -> DB : thu hồi token cũ, tạo token mới
+S --> FE : cặp token mới
+FE -> J : thử lại request ban đầu
+note right of S
+  Refresh token dùng một lần.
+  Dùng lại token cũ → 401.
+end note
+@enduml

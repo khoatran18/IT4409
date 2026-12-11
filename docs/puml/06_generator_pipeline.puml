@@ -1,0 +1,46 @@
+@startuml 06_generator_pipeline
+!include _style.iuml
+title Pipeline sinh mã (generator/pipeline.ts)
+
+start
+:Project Schema (JSON từ DB);
+partition "1. validate" {
+  :validateProject();
+  note right: schema-validator: REQUIRED,\nUNKNOWN_REF, DUPLICATE, INVALID,\nluật ref, MySQL cấm unique trên text
+  if (valid?) then (không)
+    #FFCDD2:throw SchemaValidationError\n→ HTTP 422 + issues;
+    stop
+  endif
+}
+partition "2. normalize" {
+  :Sắp role admin → role tùy chọn → user;
+  :Điền quyền mặc định (admin CRUD, user R);
+  :Điền props mặc định cho component;
+}
+partition "3. buildContext" {
+  :Chọn DbProfile (postgres | mysql);
+  :Tính tên (kebab, plural, <field>Id);
+  :Gộp deploy: secrets + admin\n(hoặc PLACEHOLDER_DEPLOY khi xem trước);
+}
+partition "4. render" {
+  :Duyệt thư mục templates\n(backend · frontend · root);
+  :__entity__ → lặp theo entity\n__page__ → lặp theo page;
+  :Handlebars + helper\n(prismaField, zodExpr, pageJsx, workflowCode);
+  :Bỏ file render ra rỗng;
+}
+partition "5. formatFiles" {
+  :Prettier (ts, tsx, json...);
+}
+partition "6. pack" {
+  :Kiểm tra trùng đường dẫn;
+  :Chuẩn hóa EOL theo đuôi file\n(.sh → LF, .bat/.ps1 → CRLF);
+  :Sắp xếp theo path → đầu ra xác định;
+}
+if (cần ZIP?) then (có)
+  :toZip() bằng fflate;
+  #E1BEE7:<name>.zip;
+else (xem trước)
+  #E8F5E9:GeneratedFile[]  (tab "Xem code");
+endif
+stop
+@enduml

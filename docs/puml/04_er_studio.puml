@@ -1,0 +1,80 @@
+@startuml 04_er_studio
+!include _style.iuml
+title ER diagram cơ sở dữ liệu của Studio (prisma/schema.prisma)
+hide circle
+skinparam linetype ortho
+
+entity "users" as users {
+  * id : uuid <<PK>>
+  --
+  * email : string <<unique>>
+  * password_hash : string
+  * role : enum(admin, staff, user)
+  created_at, updated_at
+}
+
+entity "refresh_tokens" as rt {
+  * id : uuid <<PK>>
+  --
+  * user_id : uuid <<FK>>
+  * token_hash : string <<unique>>
+  * expires_at : datetime
+  revoked_at : datetime?
+}
+
+entity "projects" as projects {
+  * id : uuid <<PK>>
+  --
+  * name : string
+  * schema : json
+  * version : int
+  * owner_id : uuid <<FK>>
+  workspace_id : uuid? <<FK>>
+}
+
+entity "workspaces" as ws {
+  * id : uuid <<PK>>
+  --
+  * name : string
+  * created_by : string
+}
+
+entity "workspace_members" as wm {
+  * workspace_id : uuid <<PK,FK>>
+  * user_id : uuid <<PK,FK>>
+  --
+  * role : enum
+}
+
+entity "project_grants" as pg {
+  * project_id : uuid <<PK,FK>>
+  * user_id : uuid <<PK,FK>>
+  --
+  * level : enum(view, edit)
+  * granted_by : string
+}
+
+entity "audit_logs" as al {
+  * id : uuid <<PK>>
+  --
+  * action : string
+  * actor_id : string
+  project_id : string?
+  target_user_id : string?
+  detail : json?
+}
+
+users ||--o{ rt : "sở hữu"
+users ||--o{ projects : "owner (Cascade)"
+workspaces ||--o{ projects : "gom (SetNull)"
+workspaces ||--o{ wm
+users ||--o{ wm
+projects ||--o{ pg
+users ||--o{ pg : "người nhận"
+
+note right of al
+  Không có khóa ngoại:
+  log vẫn còn khi xóa
+  project hoặc user
+end note
+@enduml

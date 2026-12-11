@@ -1,0 +1,76 @@
+@startuml 03_backend_modules
+!include _style.iuml
+title Studio backend: module NestJS và lớp bảo vệ toàn cục
+
+package "AppModule" {
+  package "Lớp toàn cục (APP_*)" #FFF8E1 {
+    class RequestLoggerMiddleware <<middleware>> {
+      gán X-Request-Id
+    }
+    class RateLimitGuard <<APP_GUARD>> {
+      Redis, fail-open
+    }
+    class JwtAuthGuard <<APP_GUARD>> {
+      bỏ qua route @Public
+    }
+    class RolesGuard <<APP_GUARD>> {
+      theo @Roles
+    }
+    class ResponseInterceptor <<APP_INTERCEPTOR>> {
+      bọc {data}
+    }
+    class AllExceptionsFilter <<APP_FILTER>> {
+      {error:{status,message,details}}
+    }
+  }
+
+  package "Modules" {
+    class AuthModule {
+      POST /auth/register
+      POST /auth/login
+      POST /auth/refresh
+      POST /auth/logout
+      GET  /auth/me
+    }
+    class UsersModule
+    class ProjectsModule {
+      GET/POST /projects
+      GET/PUT/DELETE /projects/:id
+    }
+    class GenerateModule {
+      POST /projects/:id/validate
+      GET  /projects/:id/code
+      POST /projects/:id/generate
+    }
+    class WorkspacesModule {
+      GET/POST /workspaces
+      GET/POST /workspaces/:id/members
+      DELETE   /workspaces/:id/members/:userId
+    }
+    class GrantsModule {
+      GET/POST   /projects/:id/grants
+      DELETE     /projects/:id/grants/:userId
+      GET        /projects/:id/audit
+    }
+    class AuditModule
+  }
+
+  class PrismaModule
+  class RedisModule
+  class ConfigModule
+}
+
+class "project-access.ts\n(effectiveAccess, canGrant)" as POL <<pure policy>>
+
+AuthModule --> UsersModule
+ProjectsModule --> PrismaModule
+GenerateModule --> ProjectsModule
+GrantsModule --> AuditModule
+GrantsModule ..> POL
+ProjectsModule ..> POL
+WorkspacesModule --> PrismaModule
+RateLimitGuard --> RedisModule
+RequestLoggerMiddleware -[hidden]-> RateLimitGuard
+RateLimitGuard -[hidden]-> JwtAuthGuard
+JwtAuthGuard -[hidden]-> RolesGuard
+@enduml

@@ -1,0 +1,68 @@
+@startuml 05_project_schema_class
+!include _style.iuml
+title Project Schema (src/schema/src/project-schema.ts): hợp đồng giữa Studio và Generator
+hide empty members
+
+class ProjectSchema {
+  roles : string[]   <<luôn có admin, user>>
+  permissions : Record<entity, Record<role, "CRUD">>
+}
+class Meta {
+  name : string
+  version : int
+  database : "postgres" | "mysql"
+}
+class Auth {
+  allowSelfRegister : boolean
+}
+class Entity {
+  name : identifier
+  ownerOnly : boolean
+  displayField? : string
+}
+class Field {
+  name : identifier
+  type : string|text|number|boolean|date|enum|ref
+  required? / unique? / default?
+  options? : string[]   <<enum>>
+  entity? : identifier  <<ref → entity đích>>
+}
+class Page {
+  id
+  route : "/..."
+  title
+  requireRole : string[]
+}
+class ComponentNode {
+  id
+  type : Text|Heading|Button|Input|Select|Checkbox|\nContainer|Card|Table|Form|Grid|Stat
+  props : Record
+  events? : Record<event, workflowId>
+}
+class Workflow {
+  id
+}
+class WorkflowNode {
+  id
+  type : callApi|condition|navigate|showMessage
+  config : Record
+}
+class WorkflowEdge {
+  from
+  to
+  branch? : true|false
+}
+
+ProjectSchema *-- Meta
+ProjectSchema *-- Auth
+ProjectSchema *-- "0..*" Entity
+ProjectSchema *-- "0..*" Page
+ProjectSchema *-- "0..*" Workflow
+Entity *-- "0..*" Field
+Field ..> Entity : ref (n-1)
+Page *-- "0..*" ComponentNode
+ComponentNode *-- "0..*" ComponentNode : children
+ComponentNode ..> Workflow : events
+Workflow *-- "1..*" WorkflowNode
+Workflow *-- "0..*" WorkflowEdge
+@enduml

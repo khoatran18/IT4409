@@ -1,0 +1,16 @@
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam roundCorner 10
+skinparam ArrowColor #455A64
+skinparam BackgroundColor white
+skinparam ComponentBorderColor #37474F
+skinparam ComponentBackgroundColor #E3F2FD
+skinparam PackageBorderColor #90A4AE
+skinparam PackageBackgroundColor #FAFAFA
+skinparam NoteBackgroundColor #FFF8E1
+skinparam NoteBorderColor #FFB300
+skinparam SequenceLifeLineBorderColor #90A4AE
+skinparam ParticipantBackgroundColor #E3F2FD
+skinparam ActivityBackgroundColor #E8F5E9
+skinparam ActivityBorderColor #2E7D32
+skinparam DatabaseBackgroundColor #FFF3E0

@@ -1,0 +1,29 @@
+@startuml 11_workflow_compile
+!include _style.iuml
+title Workflow: từ đồ thị trong editor tới hàm async trong UserApp
+
+|Studio (editor)|
+start
+:Người dùng nối node:\ncallApi · condition · navigate · showMessage;
+:workflow-operations.connect()\nđảm bảo là CÂY:\n- node thường ≤ 1 cạnh ra\n- condition có cạnh true / false\n- mỗi node ≤ 1 cạnh vào\n- đúng 1 node bắt đầu, không vòng;
+:Gắn vào component:\ncomponent.events.onClick = workflowId;
+|Preview|
+:run-workflow.ts chạy mô phỏng\n(simulateApi) khi bấm trong Preview;
+|Generator|
+:validate + normalize;
+:helpers/workflow.ts → workflowCode(workflow);
+:Node bắt đầu = node không có cạnh vào;
+repeat
+  :nodeCode(node, depth):
+  - callApi → entityApi(entity).list|get|create|update|remove
+  - navigate → ctx.navigate(to)
+  - showMessage → ctx.message(kind, text)
+  - condition → if (matches(...)) { true } else { false };
+repeat while (còn node kế, depth ≤ 100, chưa gặp lại id?)
+:Mọi giá trị người dùng đi qua JSON.stringify\nop / kind chỉ nhận trong danh sách cố định;
+:Render workflows/index.ts, conditions.ts, types.ts;
+|UserApp|
+:PageState.useFire(workflowId, values)\ngọi hàm async;
+:Lỗi → dừng workflow, hiện toast;
+stop
+@enduml

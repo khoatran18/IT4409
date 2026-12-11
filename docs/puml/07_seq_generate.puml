@@ -1,0 +1,44 @@
+@startuml 07_seq_generate
+!include _style.iuml
+title Luồng "Generate": từ nút bấm tới file ZIP
+autonumber
+actor "Staff / Admin" as U
+participant "Studio FE" as FE
+participant "Global guards\n(RateLimit·JWT·Roles)" as G
+participant "GenerateController" as C
+participant "GenerateService" as S
+participant "ProjectsService" as P
+database "PostgreSQL" as DB
+participant "schema-validator" as V
+participant "generator/pipeline" as GEN
+
+U -> FE : Nhập email + mật khẩu admin của UserApp, bấm Generate
+FE -> G : POST /api/v1/projects/:id/generate\n{adminEmail, adminPassword}
+G -> G : đếm Redis (giới hạn riêng cho generate)\nxác thực JWT, kiểm tra role
+G -> C
+C -> S : generate(user, id, dto)
+S -> P : getForEdit(user, id)
+P -> DB : SELECT project + grant
+P -> P : hasProjectAccess(level = edit)
+alt không có quyền xem
+  P --> FE : 404
+else chỉ có quyền view
+  P --> FE : 403
+end
+P --> S : project.schema
+S -> S : generateSecrets()\n(JWT secret, mật khẩu DB ngẫu nhiên)
+S -> GEN : generateZip(schema, {deploy})
+GEN -> V : validate
+alt schema sai
+  V --> FE : 422 {details: [{path, code, message}]}
+end
+GEN -> GEN : normalize → buildContext → render\n→ format → pack → toZip
+GEN --> S : {name, data}
+S --> C
+C --> FE : 200 application/zip\nContent-Disposition: <name>.zip
+FE --> U : Tải file ZIP
+note over S,GEN
+  Secret và tài khoản admin chỉ đi vào ZIP,
+  không ghi DB, không ghi log.
+end note
+@enduml

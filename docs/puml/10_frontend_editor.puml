@@ -1,0 +1,68 @@
+@startuml 10_frontend_editor
+!include _style.iuml
+title Studio frontend: cấu trúc editor (src/frontend/src)
+
+package "app" {
+  component "router.tsx" as RT
+  component "AppLayout" as AL
+}
+package "features" {
+  package "auth" { component "LoginPage / RegisterPage\nProtectedRoute\nstore (token)" as AU }
+  package "projects" { component "ProjectsPage\napi.ts" as PR }
+  package "design (EditorPage)" {
+    component "Palette" as PA
+    component "Canvas · NodeView · DropZone\n(dnd-kit)" as CV
+    component "Properties · PropControl" as PP
+    component "PagesPanel" as PG
+    component "PreviewPane" as PV
+  }
+  package "workflow" {
+    component "WorkflowEditor\n(React Flow)" as WE
+    component "NodeConfigPanel" as NC
+    component "WorkflowNodeView" as WN
+  }
+}
+package "core" {
+  package "registry" {
+    component "components.ts\n(12 component)" as RC
+    component "workflow-nodes.ts\n(4 node)" as RN
+  }
+  package "schema-store" {
+    component "store.ts (Zustand)" as ST
+    component "operations.ts" as OP
+    component "page-operations.ts" as POP
+    component "workflow-operations.ts" as WOP
+  }
+  package "renderer" {
+    component "Preview / RenderNode" as RD
+    component "run-workflow.ts\nsample-api · sample-data\ndata-logic" as RW
+  }
+}
+package "shared" {
+  component "api/client\ntokens · errors" as SA
+  component "ui (Button, Input)" as UI
+}
+cloud "Studio API" as API
+
+RT --> AL
+RT --> AU
+RT --> PR
+RT --> PA
+PA --> RC : liệt kê từ registry
+CV --> OP : add / move / remove
+PP --> RC : dựng form theo PropDef
+PP --> OP : sửa props
+PG --> POP
+WE --> WOP
+NC --> RN : cấu hình theo node def
+OP --> ST
+POP --> ST
+WOP --> ST
+PV --> RD
+RD --> RC
+RD --> RW
+RW ..> ST : đọc workflow
+PR --> SA
+AU --> SA
+SA --> API
+@enduml

@@ -1,0 +1,57 @@
+@startuml 02_system_architecture
+!include _style.iuml
+title Kiến trúc tổng thể (monorepo pnpm: src/schema, src/backend, src/frontend)
+
+package "src/schema  (@codeflow/schema)" as SCH #E8EAF6 {
+  component "Zod: projectSchema\nentity / field / page / workflow" as ZS
+  component "TemplateContext" as TC
+  component "Schema mẫu\n(school, inventory, shop)" as SM
+}
+
+package "src/frontend  (React + Vite)  – Studio editor" as FE #E3F2FD {
+  component "app/router\n+ AppLayout" as R
+  component "features/auth" as FA
+  component "features/projects" as FP
+  component "features/design\n(canvas · palette · properties · pages · preview)" as FD
+  component "features/workflow\n(React Flow)" as FW
+  component "core/registry\n(component + node)" as CR
+  component "core/schema-store\n(Zustand + operations)" as CS
+  component "core/renderer\n(preview + run-workflow)" as CRN
+  component "shared/api\n(client, tokens)" as SA
+}
+
+package "src/backend  (NestJS)  – Studio API + Generator" as BE #E8F5E9 {
+  component "common\n(guards · filter · interceptor · policies)" as CM
+  component "modules\nauth · users · projects\nworkspaces · grants · audit · generate" as MOD
+  component "schema-validator" as VAL
+  component "generator\n(pipeline · steps · helpers · db-profiles)" as GEN
+  component "templates\n(backend · frontend · root)" as TPL
+}
+
+database "PostgreSQL\n(Studio)" as PG #FFF3E0
+database "Redis\n(rate limit)" as RD #FFEBEE
+node "UserApp.zip" as ZIP #F3E5F5
+
+FE ..> SCH : import type + zod
+BE ..> SCH : import type + zod
+FD --> CS
+FD --> CR
+FD --> CRN
+FW --> CS
+CRN --> CR
+FP --> SA
+FA --> SA
+SA --> MOD : HTTP /api/v1\n(JWT Bearer)
+R --> FA
+R --> FP
+R --> FD
+
+MOD --> CM
+MOD --> PG : Prisma 7
+CM --> RD : ioredis
+MOD --> VAL
+MOD --> GEN
+GEN --> VAL
+GEN --> TPL : Handlebars
+GEN --> ZIP : fflate
+@enduml

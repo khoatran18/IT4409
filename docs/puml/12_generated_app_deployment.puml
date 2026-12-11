@@ -1,0 +1,33 @@
+@startuml 12_generated_app_deployment
+!include _style.iuml
+title Triển khai UserApp sau khi giải nén ZIP (docker compose up)
+
+actor "Người dùng cuối" as EU
+node "Máy chủ / Docker host" {
+  node "frontend (nginx)" as FEC {
+    artifact "Vite build\nReact + react-router" as SPA
+    artifact "nginx.conf\ngzip · cache /assets\ntry_files · header bảo mật" as NG
+  }
+  node "backend (Node 22 + Express 5)" as BEC {
+    component "middleware\nlogger → rateLimit → json →\nauthenticate → authorize →\nvalidate → errorHandler" as MW
+    component "modules\nauth · users · <entity>…" as MD
+    component "Prisma 7 + driver adapter" as PRI
+    component "seed.ts\n(tạo admin khi bảng users trống)" as SEED
+  }
+  database "db (Postgres 16 | MySQL)" as DB
+}
+file ".env\nJWT_SECRET · ADMIN_* · DB" as ENV
+
+EU --> NG : http://localhost:8080
+NG --> SPA : /, /assets
+NG --> MW : /api/*  (proxy_pass)
+MW --> MD
+MD --> PRI
+PRI --> DB : db push khi khởi động
+SEED --> DB
+ENV ..> BEC
+ENV ..> DB
+note bottom of DB
+  Thứ tự khởi động: db (healthy) → backend (healthy, /api/health) → frontend
+end note
+@enduml

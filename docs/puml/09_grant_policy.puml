@@ -1,0 +1,38 @@
+@startuml 09_grant_policy
+!include _style.iuml
+title Quy tắc cấp quyền project: canGrant() + effectiveAccess()
+
+start
+:Người cấp G muốn cấp mức L\ncho người nhận T trên project P;
+if (G.role == user?) then (có)
+  #FFCDD2:Từ chối: granter-is-user;
+  stop
+endif
+if (rank(G.role) <= rank(T.role)?) then (có)
+  #FFCDD2:Từ chối: role-not-lower\n(staff không cấp cho staff);
+  stop
+endif
+:access(G) = effectiveAccess(G, P)\n(admin hoặc chủ = edit, còn lại theo grant);
+if (access(G) rỗng hoặc L > access(G)?) then (có)
+  #FFCDD2:Từ chối: level-above-own;
+  stop
+endif
+if (L == edit và T.role == user?) then (có)
+  #FFCDD2:Từ chối: edit-needs-staff;
+  stop
+endif
+if (T là chủ project?) then (có)
+  #FFCDD2:Từ chối: target-is-owner;
+  stop
+endif
+partition "Một transaction" {
+  :Ghi / cập nhật project_grants;
+  :Ghi audit_logs (action, actor, target, detail);
+}
+#C8E6C9:Thành công;
+stop
+note right
+  Lần bị từ chối không ghi audit.
+  Thu hồi và đổi mức dùng cùng quy tắc.
+end note
+@enduml

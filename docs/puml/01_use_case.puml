@@ -1,0 +1,58 @@
+@startuml 01_use_case
+!include _style.iuml
+title Use case của hệ thống Codeflow Studio
+left to right direction
+
+actor "Admin" as Admin #FFCDD2
+actor "Staff" as Staff #FFE0B2
+actor "User" as User #C8E6C9
+actor "Người dùng cuối\n(UserApp sinh ra)" as EndUser #E1BEE7
+
+Staff -|> User
+Admin -|> Staff
+
+rectangle "Studio (no-code)" {
+  usecase "Đăng ký / Đăng nhập" as UC1
+  usecase "Quản lý project\n(CRUD, khóa version)" as UC2
+  usecase "Thiết kế entity & field" as UC3
+  usecase "Kéo thả giao diện\n(canvas, palette, properties)" as UC4
+  usecase "Vẽ workflow\n(React Flow)" as UC5
+  usecase "Xem trước (Preview)\nvới dữ liệu mẫu" as UC6
+  usecase "Kiểm tra schema (Validate)" as UC7
+  usecase "Xem code sẽ sinh" as UC8
+  usecase "Generate & tải ZIP" as UC9
+  usecase "Tạo workspace,\nquản lý thành viên" as UC10
+  usecase "Cấp / thu hồi quyền project\n(view, edit)" as UC11
+  usecase "Xem nhật ký audit" as UC12
+}
+
+rectangle "UserApp (code đã sinh)" {
+  usecase "Đăng nhập / đổi mật khẩu" as UA1
+  usecase "CRUD theo entity\n(lọc, sắp xếp, thống kê)" as UA2
+  usecase "Quản lý tài khoản\n(gán role, khóa)" as UA3
+  usecase "Tự đăng ký" as UA4
+}
+
+User --> UC1
+User --> UC2
+User --> UC3
+User --> UC4
+User --> UC5
+User --> UC6
+User --> UC7
+User --> UC8
+Staff --> UC9
+Staff --> UC11
+Admin --> UC10
+Staff --> UC12
+
+UC9 ..> UC7 : <<include>>
+UC6 ..> UC4 : <<extend>>
+UC11 ..> UC12 : <<include>>
+
+EndUser --> UA1
+EndUser --> UA2
+EndUser --> UA4
+Admin --> UA3
+UC9 ..> UA1 : sinh ra
+@enduml
