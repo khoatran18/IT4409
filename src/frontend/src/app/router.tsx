@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router'
 import { LoginPage, ProtectedRoute, RegisterPage } from '../features/auth'
 import { ProjectPage, ProjectsPage } from '../features/projects'
+import { UsersPage } from '../features/users'
 import { WorkspacesPage } from '../features/workspaces'
 import { AppLayout } from './layout/AppLayout'
 
@@ -19,6 +20,7 @@ export const router = createBrowserRouter([
       { path: 'projects', element: <ProjectsPage /> },
       { path: 'projects/:id/:tab?', element: <ProjectPage /> },
       { path: 'workspaces/:id?', element: <WorkspacesPage /> },
+      { path: 'users', element: <UsersPage /> },
     ],
   },
 ])

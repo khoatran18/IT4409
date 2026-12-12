@@ -42,7 +42,7 @@ Thuật ngữ:
 ### 1.2. Phạm vi chức năng
 | Nhóm | Chức năng |
 |---|---|
-| Studio | Đăng ký/đăng nhập (JWT + refresh xoay vòng); CRUD project với khóa lạc quan `version`; workspace và thành viên; cấp quyền `view`/`edit` theo project kèm audit log |
+| Studio | Đăng ký/đăng nhập (JWT + refresh xoay vòng; tự đăng ký luôn là `user`, admin tạo tài khoản cho mọi role); CRUD project với khóa lạc quan `version`; workspace và thành viên; cấp quyền `view`/`edit` theo project kèm audit log |
 | Editor | Kéo thả 13 component (lồng container, Grid, Stat, Chart), Properties dựng từ registry, quản lý trang/route, workflow editor (8 loại node, gồm Confirm, Set variable, Delay, For each), Preview bằng dữ liệu mẫu; chỉnh giao diện (màu nhấn, bo góc) và middleware của app sinh ra |
 | Generator | Validate schema → sinh backend + frontend + Docker → ZIP; xem trước code; PostgreSQL và MySQL |
 | UserApp | CRUD theo entity, đăng nhập, RBAC theo ma trận C/R/U/D, owner-only, quan hệ 1-n, lọc cột, thống kê (`Stat`) và biểu đồ (`Chart`), workflow chạy thật, hook server (`afterCreate/Update/Delete`), quản lý người dùng |
@@ -92,6 +92,7 @@ Mỗi module NestJS đảm nhiệm một nhóm API dưới tiền tố `/api/v1`
 | auth | `POST /auth/register · login · refresh · logout`, `GET /auth/me` |
 | projects | `GET/POST /projects`, `GET/PUT/DELETE /projects/:id` |
 | generate | `POST /projects/:id/validate`, `GET /projects/:id/code`, `POST /projects/:id/generate` |
+| users | `GET /users`, `POST /users` (chỉ admin, tạo tài khoản mọi role kể cả admin) |
 | workspaces | `GET/POST /workspaces`, `GET/POST /workspaces/:id/members`, `DELETE …/members/:userId` |
 | grants | `GET/POST /projects/:id/grants`, `DELETE …/grants/:userId`, `GET /projects/:id/audit` |
 

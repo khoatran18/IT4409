@@ -24,6 +24,7 @@ rectangle "Studio (no-code)" {
   usecase "Tạo workspace,\nquản lý thành viên" as UC10
   usecase "Cấp / thu hồi quyền project\n(view, edit)" as UC11
   usecase "Xem nhật ký audit" as UC12
+  usecase "Tạo tài khoản cho mọi role\n(kể cả admin)" as UC16
   usecase "Chỉnh giao diện app sinh ra\n(màu nhấn, bo góc)" as UC13
   usecase "Cấu hình middleware bảo mật\n(CORS, rate limit, khóa đăng nhập)" as UC14
   usecase "Gắn hook server cho entity" as UC15
@@ -50,6 +51,7 @@ User --> UC15
 Staff --> UC9
 Staff --> UC11
 Admin --> UC10
+Admin --> UC16
 Staff --> UC12
 
 UC9 ..> UC7 : <<include>>

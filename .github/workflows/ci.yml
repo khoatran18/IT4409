@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build, lint, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Cài pnpm
+        run: corepack enable && corepack prepare pnpm@12.14.0 --activate
+
+      - name: Cài dependency
+        run: pnpm install --frozen-lockfile
+
+      - name: Build schema
+        run: pnpm --filter @codeflow/schema build
+
+      - name: Test schema
+        run: pnpm --filter @codeflow/schema test
+
+      - name: Lint frontend
+        run: pnpm --filter frontend lint
+
+      - name: Test frontend
+        run: pnpm --filter frontend test
+
+      - name: Build frontend
+        run: pnpm --filter frontend build
+
+      # prisma generate chạy trong bước build, test backend cần client đã sinh
+      - name: Build backend
+        run: pnpm --filter backend build
+
+      - name: Test backend (unit + snapshot)
+        run: pnpm --filter backend test

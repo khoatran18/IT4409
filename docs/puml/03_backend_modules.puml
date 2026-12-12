@@ -32,7 +32,10 @@ package "AppModule" {
       POST /auth/logout
       GET  /auth/me
     }
-    class UsersModule
+    class UsersModule {
+      GET  /users          (admin)
+      POST /users          (admin, mọi role)
+    }
     class ProjectsModule {
       GET/POST /projects
       GET/PUT/DELETE /projects/:id

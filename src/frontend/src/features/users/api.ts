@@ -1,0 +1,20 @@
+import { api } from '../../shared/api'
+import type { Role } from '../auth'
+
+export interface Account {
+  id: string
+  email: string
+  role: Role
+  createdAt: string
+}
+
+export const usersApi = {
+  async list() {
+    const res = await api.get<{ data: Account[] }>('/users')
+    return res.data.data
+  },
+  async create(input: { email: string; password: string; role: Role }) {
+    const res = await api.post<{ data: Account }>('/users', input)
+    return res.data.data
+  },
+}

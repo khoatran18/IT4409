@@ -1,0 +1,19 @@
+.users-card {
+  margin-bottom: 20px;
+  padding: 16px 20px;
+}
+
+.users-add {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.users-add .ui-field {
+  margin-bottom: 0;
+}
+
+.users-table {
+  margin-top: 16px;
+}

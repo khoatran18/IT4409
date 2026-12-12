@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
-import { FolderKanban, Building2, LogOut } from 'lucide-react'
+import { FolderKanban, Building2, LogOut, Users } from 'lucide-react'
 import { useAuthStore } from '../../features/auth'
 import { Button } from '../../shared/ui/Button'
 import { ThemeToggle } from '../../shared/ui/ThemeToggle'
@@ -33,6 +33,12 @@ export function AppLayout() {
             <Building2 size={15} aria-hidden />
             Workspace
           </NavLink>
+          {user?.role === 'admin' && (
+            <NavLink to="/users">
+              <Users size={15} aria-hidden />
+              Tài khoản
+            </NavLink>
+          )}
         </nav>
         <div className="app-layout__user">
           {user && <span className="app-layout__email">{user.email}</span>}
