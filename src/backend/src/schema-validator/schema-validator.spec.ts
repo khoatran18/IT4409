@@ -171,6 +171,7 @@ describe('validateProject', () => {
     expect(report.valid).toBe(true);
     expect(report.warnings.map((w) => w.path)).toEqual([
       'entities[1].fields',
+      'pages[0].route',
       'pages[1].components',
     ]);
   });

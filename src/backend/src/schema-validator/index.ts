@@ -464,6 +464,18 @@ function checkPermissions(
         );
       }
     }
+    // ownerOnly: role chỉ thấy bản ghi do chính mình tạo, nên có R mà không có C thì danh sách luôn rỗng
+    if (schema.entities.find((e) => e.name === entity)?.ownerOnly) {
+      for (const [role, perm] of Object.entries(byRole)) {
+        if (role !== 'admin' && roles.has(role) && perm?.includes('R') && !perm.includes('C')) {
+          out.warn(
+            `permissions.${entity}.${role}`,
+            'INVALID',
+            `Role "${role}" chỉ xem được bản ghi do chính mình tạo nhưng không có quyền tạo (C), nên danh sách ${entity} luôn rỗng`,
+          );
+        }
+      }
+    }
   }
 }
 
@@ -483,6 +495,18 @@ function checkPages(schema: ProjectSchema, roles: Set<string>, out: Collector) {
     if (routes.has(normalizedRoute))
       out.error(`${base}.route`, 'DUPLICATE', `Route "${page.route}" bị trùng`);
     routes.add(normalizedRoute);
+    // Route của trang entity (danh sách, thêm, chi tiết, sửa) do app sinh ra chiếm trước, trang tùy biến trùng sẽ không bao giờ hiện
+    if (
+      schema.entities.some(({ name }) =>
+        entityRoutes(name).some((route) => normalizeRoute(route) === normalizedRoute),
+      )
+    ) {
+      out.warn(
+        `${base}.route`,
+        'DUPLICATE',
+        `Route "${page.route}" trùng trang tự sinh của entity nên trang này sẽ không hiện, hãy đổi route`,
+      );
+    }
     if (
       page.route.length <= LIMITS.pageRoute &&
       page.id.length <= SCHEMA_BUDGET.id

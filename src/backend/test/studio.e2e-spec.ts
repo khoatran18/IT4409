@@ -249,7 +249,9 @@ describe('Studio API (e2e)', () => {
         .post(`${API}/projects/${projectId}/validate`)
         .set(bearer(staffToken))
         .expect(200);
-      expect(res.body.data).toEqual({ valid: true, errors: [], warnings: [] });
+      // Mẫu school-admin cố ý đặt trang /students trùng trang tự sinh của Student, nên có đúng một cảnh báo route
+      expect(res.body.data).toMatchObject({ valid: true, errors: [] });
+      expect(res.body.data.warnings.map((w: { path: string }) => w.path)).toEqual(['pages[0].route']);
     });
 
     it('validate: lỗi nghiệp vụ kèm path và code theo contract', async () => {

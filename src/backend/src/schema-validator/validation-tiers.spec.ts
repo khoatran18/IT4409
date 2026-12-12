@@ -597,3 +597,39 @@ describe('giới hạn schema từ đầu vào JSON', () => {
     expect(draftErrors(project({ entities: [entity] }))).toEqual([]);
   });
 });
+
+describe('cảnh báo quyền với entity ownerOnly', () => {
+  const withPerm = (perm: string, ownerOnly = true) =>
+    project({
+      roles: ['admin', 'manager', 'user'],
+      entities: [{ name: 'Note', ownerOnly, fields: [{ name: 'title', type: 'string' }] }],
+      permissions: { Note: { admin: 'CRUD', manager: perm } },
+    });
+
+  it('role có R mà không có C thì cảnh báo (không chặn Generate)', () => {
+    const result = validateProject(withPerm('R'));
+    expect(result.warnings.map((w) => w.path)).toContain('permissions.Note.manager');
+    expect(result.errors.map((e) => e.path)).not.toContain('permissions.Note.manager');
+  });
+
+  it('có C, hoặc entity không ownerOnly thì không cảnh báo', () => {
+    for (const input of [withPerm('CR'), withPerm('R', false)]) {
+      expect(validateProject(input).warnings.map((w) => w.path)).not.toContain('permissions.Note.manager');
+    }
+  });
+});
+
+describe('route trang trùng trang tự sinh của entity', () => {
+  const entity = { name: 'Product', ownerOnly: false, fields: [{ name: 'name', type: 'string' as const }] };
+  const withRoute = (route: string) => project({ entities: [entity], pages: [page([], route)] });
+
+  it('cảnh báo vì trang tùy biến sẽ không bao giờ hiện', () => {
+    for (const route of ['/products', '/products/new', '/products/:id', '/products/:id/edit']) {
+      expect(validateProject(withRoute(route)).warnings.map((w) => w.path)).toContain('pages[0].route');
+    }
+  });
+
+  it('route khác thì không cảnh báo', () => {
+    expect(validateProject(withRoute('/inventory')).warnings.map((w) => w.path)).not.toContain('pages[0].route');
+  });
+});

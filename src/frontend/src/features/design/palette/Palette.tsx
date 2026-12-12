@@ -42,12 +42,38 @@ const ICONS: Record<string, LucideIcon> = {
   Chart: PieChart,
 }
 
-function PaletteItem({ type, label }: { type: string; label: string }) {
+interface Tip {
+  text: string
+  top: number
+  left: number
+}
+
+function PaletteItem({ type, label, description, onTip }: { type: string; label: string; description?: string; onTip: (tip: Tip | null) => void }) {
   const Icon = ICONS[type] ?? Columns3
   const data: PaletteDragData = { componentType: type, label }
   const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: `palette-${type}`, data })
+  // Chỉ dẫn hiện ngay khi rê chuột hoặc focus (title của trình duyệt phải chờ gần 1 giây), ẩn khi bắt đầu kéo
+  function show(el: HTMLElement) {
+    if (!description) return
+    const rect = el.getBoundingClientRect()
+    onTip({ text: description, top: rect.top, left: rect.right + 8 })
+  }
   return (
-    <li ref={setNodeRef} className={isDragging ? 'palette-item dragging' : 'palette-item'} {...listeners} {...attributes}>
+    <li
+      ref={setNodeRef}
+      className={isDragging ? 'palette-item dragging' : 'palette-item'}
+      {...listeners}
+      {...attributes}
+      aria-description={description}
+      onMouseEnter={(e) => show(e.currentTarget)}
+      onMouseLeave={() => onTip(null)}
+      onFocus={(e) => show(e.currentTarget)}
+      onBlur={() => onTip(null)}
+      onPointerDown={(e) => {
+        onTip(null)
+        listeners?.onPointerDown?.(e)
+      }}
+    >
       <Icon size={15} aria-hidden />
       {label}
     </li>
@@ -61,6 +87,7 @@ function matches(def: ComponentDef, query: string): boolean {
 
 export function Palette() {
   const [query, setQuery] = useState('')
+  const [tip, setTip] = useState<Tip | null>(null)
   const defs = list().filter((def) => matches(def, query))
   return (
     <aside className="panel">
@@ -79,12 +106,17 @@ export function Palette() {
           <section key={category}>
             <h3 className="palette-group">{category}</h3>
             <ul className="palette-list">
-              {group.map((def) => <PaletteItem key={def.type} type={def.type} label={def.label} />)}
+              {group.map((def) => <PaletteItem key={def.type} type={def.type} label={def.label} description={def.description} onTip={setTip} />)}
             </ul>
           </section>
         )
       })}
       {defs.length === 0 && <p className="hint">Không có component phù hợp</p>}
+      {tip && (
+        <div className="palette-tip" role="tooltip" style={{ top: tip.top, left: tip.left }}>
+          {tip.text}
+        </div>
+      )}
     </aside>
   )
 }

@@ -82,7 +82,7 @@ export function PagesPanel({ pageId, onSelect, onOpenWorkflow }: PagesPanelProps
       <ul className="page-list">
         {project.pages.map((p, i) => (
           <li key={p.id} className={p.id === page?.id ? 'page-item page-current' : 'page-item'}>
-            <button type="button" className="page-name" onClick={() => onSelect(p.id)}>
+            <button type="button" className="page-name" title={`${p.title} ${p.route}`} onClick={() => onSelect(p.id)}>
               {p.title} <span className="hint">{p.route}</span>
             </button>
             <button type="button" aria-label={`Đưa ${p.title} lên`} disabled={i === 0} onClick={() => applyProject(movePage(project, p.id, 'up'))}>

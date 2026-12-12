@@ -8301,6 +8301,7 @@ model Product {
   category String? @default("Other")
   inStock Boolean? @default(true)
   releasedAt DateTime?
+  stockLogByProduct StockLog[] @relation("StockLog_product")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -8333,9 +8334,12 @@ model StockLog {
   id        String   @id @default(uuid())
   note String
   quantity Float?
+  productId String?
+  product Product? @relation("StockLog_product", fields: [productId], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([productId])
   @@map("stockLogs")
 }
 ",
@@ -9687,7 +9691,7 @@ export const ROLES: readonly string[] = ['admin', 'manager', 'user'];
 const PERMISSIONS: Record<string, Record<string, string>> = {
   Product: { admin: 'CRUD', manager: 'CRU', user: 'R' },
   Category: { admin: 'CRUD', user: 'R' },
-  Supplier: { admin: 'CRUD', manager: 'R' },
+  Supplier: { admin: 'CRUD', manager: 'CRU' },
   StockLog: { admin: 'CRUD', user: 'R' },
 };
 
@@ -10670,6 +10674,7 @@ export const stockLogInputSchema = z.object({
     )
     .refine((value) => value.trim().length > 0, 'Cần nhập giá trị'),
   ['quantity']: z.number().finite().nullish(),
+  ['productId']: z.uuid('Mã bản ghi không hợp lệ').nullish(),
 });
 
 export type StockLogInput = z.infer<typeof stockLogInputSchema>;
@@ -10692,14 +10697,23 @@ import {
 } from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
+import { can } from '../auth/permissions';
 import type { StockLogInput } from './stock-log.schema';
 
-const SORTABLE = ['id', 'note', 'quantity', 'createdAt', 'updatedAt'] as const;
+const SORTABLE = [
+  'id',
+  'note',
+  'quantity',
+  'productId',
+  'createdAt',
+  'updatedAt',
+] as const;
 
 /** Field lọc được bằng \`filter[...]\`; field ref lọc theo \`<tên>Id\` như khi sort */
 const FILTERABLE: FilterSpecs = {
   note: { kind: 'string' },
   quantity: { kind: 'number' },
+  productId: { kind: 'ref' },
   createdAt: { kind: 'date' },
   updatedAt: { kind: 'date' },
 };
@@ -10710,6 +10724,46 @@ const NUMERIC = ['quantity'] as const;
 const NULLABLE_NUMERIC: readonly string[] = ['quantity'];
 
 const SEARCHABLE = ['note'] as const;
+
+/** Bản ghi liên quan trả về dạng rút gọn \`{ id, label }\`, label là displayField của entity đích */
+const include = {
+  product: { select: { id: true, name: true } },
+} satisfies Prisma.StockLogInclude;
+
+type Row = Prisma.StockLogGetPayload<{ include: typeof include }>;
+
+function present({ product, ...rest }: Row, user: AuthUser) {
+  return {
+    ...rest,
+    product:
+      product && can(user.role, 'Product', 'read')
+        ? { id: product.id, label: String(product.name) }
+        : null,
+  };
+}
+
+/** Field ref phải trỏ tới bản ghi có thật (và trong phạm vi người dùng nếu entity đích là ownerOnly) */
+async function assertRefsExist(input: StockLogInput, user: AuthUser) {
+  const missing: { path: string; message: string }[] = [];
+  if (input.productId) {
+    const found =
+      can(user.role, 'Product', 'read') &&
+      (await prisma.product.findFirst({
+        where: { id: input.productId },
+        select: { id: true },
+      }));
+    if (!found)
+      missing.push({ path: 'productId', message: 'Product không tồn tại' });
+  }
+  if (missing.length > 0) {
+    throw new HttpError(
+      422,
+      'VALIDATION_ERROR',
+      'Dữ liệu không hợp lệ',
+      missing,
+    );
+  }
+}
 
 /** Điều kiện chung của danh sách và thống kê: bộ lọc cột, phạm vi chủ sở hữu */
 function scopedWhere(
@@ -10742,12 +10796,16 @@ export async function listStockLog(
     prisma.stockLog.count({ where }),
     prisma.stockLog.findMany({
       where,
+      include,
       orderBy,
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
   ]);
-  return { data: rows, meta: { page, pageSize, total } };
+  return {
+    data: rows.map((row) => present(row, user)),
+    meta: { page, pageSize, total },
+  };
 }
 
 /** \`count\` đếm bản ghi; sum/avg/min/max cần \`field\` kiểu number. Không có bản ghi: sum là 0, còn lại null */
@@ -10778,7 +10836,26 @@ const GROUPABLE: readonly {
   type: string;
   column: string;
   nullable: boolean;
-}[] = [{ name: 'note', type: 'string', column: 'note', nullable: false }];
+}[] = [
+  { name: 'note', type: 'string', column: 'note', nullable: false },
+
+  { name: 'product', type: 'ref', column: 'productId', nullable: true },
+];
+
+/** Nhãn của bản ghi được tham chiếu, theo từng field ref */
+const REF_LABELS: Record<
+  string,
+  (ids: string[], user: AuthUser) => Promise<Map<string, string>>
+> = {
+  product: async (ids, user) => {
+    if (!can(user.role, 'Product', 'read')) return new Map();
+    const rows = await prisma.product.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map((row) => [row.id, String(row.name)]));
+  },
+};
 
 interface Group {
   key: string | null;
@@ -10901,9 +10978,20 @@ export async function statsGroupStockLog(
       metric === 'count' ? row._count?._all : row[\`_\${metric}\`]?.[field!];
     return raw === null || raw === undefined ? null : Number(raw);
   };
+  const refIds =
+    spec.type === 'ref'
+      ? rows
+          .map((r) => r[spec.column])
+          .filter((id): id is string => typeof id === 'string')
+      : [];
+  const refLabels =
+    spec.type === 'ref' && refIds.length > 0
+      ? await REF_LABELS[spec.name](refIds, user)
+      : new Map<string, string>();
   const labelOf = (cell: unknown): string => {
     if (cell === null || cell === undefined || cell === '') return EMPTY_LABEL;
     if (spec.type === 'boolean') return cell ? 'Có' : 'Không';
+    if (spec.type === 'ref') return refLabels.get(String(cell)) ?? '(không rõ)';
     return String(cell);
   };
   const data: Group[] = rows.map((row) => {
@@ -10927,21 +11015,41 @@ export async function getStockLog(id: string, user: AuthUser) {
   assertId(id);
   const record = await prisma.stockLog.findFirst({
     where: { id },
+    include,
   });
   if (!record) throw new HttpError(404, 'NOT_FOUND', 'Không tìm thấy bản ghi');
-  return record;
+  return present(record, user);
+}
+
+function onRefWriteError(error: unknown): never {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2003'
+  ) {
+    throw new HttpError(
+      422,
+      'VALIDATION_ERROR',
+      'Bản ghi liên quan không còn tồn tại',
+    );
+  }
+  throw error;
 }
 
 export async function createStockLog(input: StockLogInput, user: AuthUser) {
-  const record = await prisma.stockLog.create({
-    data: input,
-  });
-  return record;
+  await assertRefsExist(input, user);
+  const record = await prisma.stockLog
+    .create({
+      data: input,
+      include,
+    })
+    .catch(onRefWriteError);
+  return present(record, user);
 }
 
 /** Cập nhật toàn bộ: field tùy chọn không gửi sẽ về null */
 const CLEARED = {
   quantity: null,
+  productId: null,
 };
 
 export async function updateStockLog(
@@ -10950,11 +11058,15 @@ export async function updateStockLog(
   user: AuthUser,
 ) {
   assertId(id);
-  const record = await prisma.stockLog.update({
-    where: { id },
-    data: { ...CLEARED, ...input },
-  });
-  return record;
+  await assertRefsExist(input, user);
+  const record = await prisma.stockLog
+    .update({
+      where: { id },
+      data: { ...CLEARED, ...input },
+      include,
+    })
+    .catch(onRefWriteError);
+  return present(record, user);
 }
 
 export async function deleteStockLog(id: string, user: AuthUser) {
@@ -11758,7 +11870,21 @@ const prisma = {
   product: scopedDelegate((tx) => tx.product, false),
   category: scopedDelegate((tx) => tx.category, false),
   supplier: scopedDelegate((tx) => tx.supplier, true),
-  stockLog: scopedDelegate((tx) => tx.stockLog, false),
+  stockLog: scopedDelegate(
+    (tx) => tx.stockLog,
+    false,
+    async (tx, actor, data) => {
+      if (
+        typeof data['productId'] === 'string' &&
+        !(await tx.product.findFirst({
+          where: { id: data['productId'] },
+          select: { id: true },
+        }))
+      ) {
+        throw new Error('Bản ghi liên quan không tồn tại');
+      }
+    },
+  ),
 };
 
 const models: Record<

@@ -49,7 +49,7 @@ describe('role-operations', () => {
     expect(next.roles).toEqual(['admin', 'user'])
     expect(next.permissions.Product).toEqual({ admin: 'CRUD', user: 'R' })
     expect(next.permissions.Supplier).toEqual({ admin: 'CRUD' })
-    expect(next.pages.map((page) => page.requireRole)).toEqual([['admin', 'user'], ['admin'], ['admin']])
+    expect(next.pages.map((page) => page.requireRole)).toEqual([['admin', 'user'], ['admin'], ['admin'], ['admin']])
     expect(p.roles).toContain('manager')
   })
 

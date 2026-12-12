@@ -30,6 +30,8 @@ export interface ComponentDef {
   events: string[]
   container?: boolean
   category?: ComponentCategory
+  /** Chỉ dẫn ngắn hiện khi rê chuột vào component ở Palette: để làm gì, khác gì cái khác, ví dụ */
+  description?: string
   /** Đường dẫn template sinh JSX, tính từ templates/frontend */
   template: string
 }

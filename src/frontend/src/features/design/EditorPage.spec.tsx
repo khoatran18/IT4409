@@ -51,6 +51,17 @@ describe('EditorPage (render trong jsdom, chưa kiểm thử kéo thả bằng t
     expect([...root.querySelectorAll('.palette-group')].map((el) => el.textContent)).toEqual(['Layout', 'Basic', 'Data'])
   })
 
+  it('rê chuột vào component ở palette hiện ngay chỉ dẫn, rời chuột thì ẩn; mọi component đều có chỉ dẫn', async () => {
+    const root = await renderEditor()
+    const items = [...root.querySelectorAll<HTMLElement>('.palette-item')]
+    expect(items.every((el) => (el.getAttribute('aria-description') ?? '').length > 20)).toBe(true)
+    const card = items.find((el) => el.textContent === 'Card')!
+    await act(async () => card.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    expect(root.querySelector('.palette-tip')?.textContent).toContain('bo góc')
+    await act(async () => card.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })))
+    expect(root.querySelector('.palette-tip')).toBeNull()
+  })
+
   it('tìm kiếm lọc palette', async () => {
     const root = await renderEditor()
     await act(async () => setValue(root.querySelector<HTMLInputElement>('.palette-search')!, 'tab'))

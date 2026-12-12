@@ -123,7 +123,7 @@ describe('FE sinh ra từ generator thật', () => {
     const files = await frontendFiles(inventorySample);
     const auth = files.find((f) => f.path === 'frontend/src/auth/AuthContext.tsx')!.content;
     expect(auth).toContain("Product: { admin: 'CRUD', manager: 'CRU', user: 'R' }");
-    expect(auth).toContain("Supplier: { admin: 'CRUD', manager: 'R' }");
+    expect(auth).toContain("Supplier: { admin: 'CRUD', manager: 'CRU' }");
   });
 
   it('page tùy biến trùng route entity bị bỏ qua trong menu và router (reservedRoutes)', async () => {
