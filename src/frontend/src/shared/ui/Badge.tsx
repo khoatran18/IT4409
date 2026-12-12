@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Nhãn nhỏ (tông trung tính hoặc nhấn) dùng chung trong Studio.
+
 import type { HTMLAttributes } from 'react'
 import './ui.css'
 

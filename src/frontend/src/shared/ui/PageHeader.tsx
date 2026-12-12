@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Phần đầu trang (tiêu đề, nút hành động) dùng chung của Studio.
+
 import type { ReactNode } from 'react'
 import './ui.css'
 

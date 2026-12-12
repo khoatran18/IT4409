@@ -51,6 +51,17 @@ describe('EditorPage (render trong jsdom, chưa kiểm thử kéo thả bằng t
     expect([...root.querySelectorAll('.palette-group')].map((el) => el.textContent)).toEqual(['Layout', 'Basic', 'Data'])
   })
 
+  it('rê chuột vào component ở palette hiện ngay chỉ dẫn, rời chuột thì ẩn; mọi component đều có chỉ dẫn', async () => {
+    const root = await renderEditor()
+    const items = [...root.querySelectorAll<HTMLElement>('.palette-item')]
+    expect(items.every((el) => (el.getAttribute('aria-description') ?? '').length > 20)).toBe(true)
+    const card = items.find((el) => el.textContent === 'Card')!
+    await act(async () => card.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    expect(root.querySelector('.palette-tip')?.textContent).toContain('bo góc')
+    await act(async () => card.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })))
+    expect(root.querySelector('.palette-tip')).toBeNull()
+  })
+
   it('tìm kiếm lọc palette', async () => {
     const root = await renderEditor()
     await act(async () => setValue(root.querySelector<HTMLInputElement>('.palette-search')!, 'tab'))
@@ -96,6 +107,57 @@ describe('EditorPage (render trong jsdom, chưa kiểm thử kéo thả bằng t
     expect(node('c1')?.props).not.toHaveProperty('text')
     expect(root.querySelector('.pv-button')?.textContent).toBe('Button')
     expect(root.querySelector('.prop-reset')).toBeNull()
+  })
+
+  it('Thuộc tính chữ, lựa chọn và bật tắt giữ đúng kiểu', async () => {
+    act(() => useSchemaStore.getState().add('p1', null, 'Button'))
+    const root = await renderEditor()
+    const text = root.querySelector<HTMLInputElement>('#prop-text')!
+    const variant = root.querySelector<HTMLSelectElement>('#prop-variant')!
+    const disabled = root.querySelector<HTMLInputElement>('#prop-disabled')!
+    expect(variant.tagName).toBe('SELECT')
+    expect(disabled.type).toBe('checkbox')
+
+    await act(async () => setValue(text, 'ệ'.repeat(255)))
+    expect(node('c1')?.props.text).toHaveLength(255)
+    await act(async () => setValue(text, 'ệ'.repeat(256)))
+    expect(text.getAttribute('aria-invalid')).toBe('true')
+    expect(node('c1')?.props.text).toHaveLength(255)
+
+    await act(async () => setValue(variant, 'secondary'))
+    expect(node('c1')?.props.variant).toBe('secondary')
+    await act(async () => disabled.click())
+    expect(node('c1')?.props.disabled).toBe(true)
+    await act(async () => disabled.click())
+    expect(node('c1')?.props.disabled).toBe(false)
+  })
+
+  it.each([
+    ['Table', 'pageSize', 1, 100, '101'],
+    ['Grid', 'columns', 1, 4, '0'],
+    ['Container', 'gap', 0, 1000, '1000.1'],
+  ] as const)('%s kiểm tra khoảng của %s', async (type, name, min, max, invalid) => {
+    act(() => useSchemaStore.getState().add('p1', null, type))
+    const root = await renderEditor()
+    const input = root.querySelector<HTMLInputElement>(`#prop-${name}`)!
+    await act(async () => setValue(input, String(min)))
+    expect(node('c1')?.props[name]).toBe(min)
+    await act(async () => setValue(input, invalid))
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(node('c1')?.props[name]).toBe(min)
+    await act(async () => setValue(input, String(max)))
+    expect(node('c1')?.props[name]).toBe(max)
+  })
+
+  it('danh sách lựa chọn của Select báo mục trùng và giữ danh sách hợp lệ', async () => {
+    act(() => useSchemaStore.getState().add('p1', null, 'Select'))
+    const root = await renderEditor()
+    const input = root.querySelector<HTMLTextAreaElement>('#prop-options')!
+    await act(async () => setValue(input, 'A\nB'))
+    expect(node('c1')?.props.options).toEqual(['A', 'B'])
+    await act(async () => setValue(input, 'A\nA'))
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(node('c1')?.props.options).toEqual(['A', 'B'])
   })
 
   it('Properties: Table báo bắt buộc, chọn entity thì liệt kê field để chọn cột', async () => {
@@ -160,6 +222,30 @@ describe('EditorPage (render trong jsdom, chưa kiểm thử kéo thả bằng t
       expect(project().pages.map((p) => p.id)).toEqual(['p1', 'p2'])
       expect([...root.querySelectorAll('.page-item')].map((el) => el.classList.contains('page-current'))).toEqual([false, true])
       expect(root.querySelector<HTMLInputElement>('#page-route')!.value).toBe('/trang-2')
+    })
+
+    it('kiểm tra biên tên trang và đường dẫn ngay khi nhập', async () => {
+      const root = await renderEditor()
+      const title = () => root.querySelector<HTMLInputElement>('#page-title')!
+      const route = () => root.querySelector<HTMLInputElement>('#page-route')!
+      const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await act(async () => setValue(title(), 'ệ'.repeat(101)))
+      expect(title().getAttribute('aria-invalid')).toBe('true')
+      await act(async () => enter(title()))
+      expect(project().pages[0].title).toBe('Trang chủ')
+      await act(async () => setValue(title(), 'ệ'.repeat(100)))
+      await act(async () => enter(title()))
+      expect(project().pages[0].title).toHaveLength(100)
+      for (const invalid of ['/đường', '/a//b', '/LOGIN', '/a/..', '/' + 'a'.repeat(200)]) {
+        await act(async () => setValue(route(), invalid))
+        expect(route().getAttribute('aria-invalid')).toBe('true')
+        await act(async () => enter(route()))
+        expect(project().pages[0].route).toBe('/')
+      }
+      const valid = '/' + 'a'.repeat(199)
+      await act(async () => setValue(route(), valid))
+      await act(async () => enter(route()))
+      expect(project().pages[0].route).toBe(valid)
     })
 
     it('đổi route: route sai bị từ chối và hiện lỗi, route đúng được ghi vào schema', async () => {

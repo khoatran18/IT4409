@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio]
+// Luật quyền truy cập project của Studio: admin và chủ sở hữu có quyền sửa, người khác theo grant
+// view hoặc edit; so thứ bậc role khi cấp quyền.
+
 import type { AuthUser, Role } from '../types';
 
 export type AccessLevel = 'view' | 'edit';
@@ -16,6 +20,8 @@ export function effectiveAccess(
   grant?: AccessLevel | null,
 ): AccessLevel | null {
   if (user.role === 'admin' || project.ownerId === user.id) return 'edit';
+  // Grant sửa cũ phải hạ về xem khi tài khoản không còn là staff.
+  if (user.role === 'user' && grant === 'edit') return 'view';
   return grant ?? null;
 }
 

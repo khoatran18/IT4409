@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Pipeline sinh code: validate, normalize, buildContext, render, format, pack, zip. generate() trả
+// danh sách file, generateZip() trả file zip.
+
 import { buildContext } from './steps/build-context';
 import { formatFiles } from './steps/format';
 import { normalize } from './steps/normalize';

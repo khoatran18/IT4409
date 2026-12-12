@@ -36,7 +36,7 @@ entity "workspaces" as ws {
   * id : uuid <<PK>>
   --
   * name : string
-  * created_by : string
+  * created_by : uuid  <<id người tạo, không FK>>
 }
 
 entity "workspace_members" as wm {
@@ -51,16 +51,16 @@ entity "project_grants" as pg {
   * user_id : uuid <<PK,FK>>
   --
   * level : enum(view, edit)
-  * granted_by : string
+  * granted_by : uuid  <<id người cấp, không FK>>
 }
 
 entity "audit_logs" as al {
   * id : uuid <<PK>>
   --
   * action : string
-  * actor_id : string
-  project_id : string?
-  target_user_id : string?
+  * actor_id : uuid
+  project_id : uuid?
+  target_user_id : uuid?
   detail : json?
 }
 
@@ -75,6 +75,8 @@ users ||--o{ pg : "người nhận"
 note right of al
   Không có khóa ngoại:
   log vẫn còn khi xóa
-  project hoặc user
+  project hoặc user.
+  Xem được qua API và
+  hộp thoại Chia sẻ
 end note
 @enduml

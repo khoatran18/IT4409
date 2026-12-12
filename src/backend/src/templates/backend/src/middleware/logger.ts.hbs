@@ -1,3 +1,6 @@
+// [UserApp · backend · mã do CodeFlow sinh ra]
+// Ghi log mỗi request kèm mã request và thời gian xử lý.
+
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
@@ -14,7 +17,7 @@ export function logger(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Request-Id', requestId);
   res.on('finish', () => {
     console.log(
-      `${requestId} ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - startedAt}ms`,
+      `${requestId} ${req.method} ${req.path} ${res.statusCode} ${Date.now() - startedAt}ms`,
     );
   });
   next();

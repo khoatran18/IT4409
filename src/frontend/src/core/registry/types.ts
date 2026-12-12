@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Kiểu của registry: định nghĩa prop (string, number, enum, entityRef, fieldList...) và định nghĩa
+// component (props, sự kiện, mô tả chỉ dẫn).
+
 /** Mọi loại prop đều có thể bắt buộc và có chú thích (`help`) hiện dưới ô nhập trong panel cấu hình. */
 interface PropBase {
   required?: boolean
@@ -30,6 +34,8 @@ export interface ComponentDef {
   events: string[]
   container?: boolean
   category?: ComponentCategory
+  /** Chỉ dẫn ngắn hiện khi rê chuột vào component ở Palette: để làm gì, khác gì cái khác, ví dụ */
+  description?: string
   /** Đường dẫn template sinh JSX, tính từ templates/frontend */
   template: string
 }

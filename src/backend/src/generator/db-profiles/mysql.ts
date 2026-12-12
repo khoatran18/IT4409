@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Profile MySQL cho app sinh ra: image, driver mariadb, utf8mb4, ánh xạ kiểu, khối compose.
+
 import type { DbProfile } from './types';
 
 export const mysql: DbProfile = {
@@ -10,13 +13,15 @@ export const mysql: DbProfile = {
   // Healthcheck dùng -h 127.0.0.1: server tạm lúc khởi tạo image không mở TCP, nên chỉ báo healthy khi server thật đã lên
   composeService: (env) => `  db:
     image: mysql:8
+    # utf8mb4 để lưu đủ tiếng Việt và emoji; unicode_ci so sánh và tìm kiếm không phân biệt dấu, hoa thường
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     environment:
       MYSQL_DATABASE: ${env.name}
       MYSQL_USER: ${env.user}
       MYSQL_PASSWORD: ${env.password}
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     ports:
-      - "127.0.0.1:\${DB_PORT:-3306}:3306"
+      - "127.0.0.1:\${DB_PORT:-13437}:3306"
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:
@@ -41,5 +46,5 @@ export const mysql: DbProfile = {
     dependencies: { '@prisma/adapter-mariadb': '^7.10.0' },
     devDependencies: {},
   },
-  envDefaults: { DB_PORT: '3306' },
+  envDefaults: { DB_PORT: '13437' },
 };

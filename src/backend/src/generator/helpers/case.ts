@@ -1,5 +1,17 @@
-function words(input: string): string[] {
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Đổi kiểu tên (Pascal, camel, kebab) và số nhiều, bỏ dấu tiếng Việt, cho tên entity và route.
+
+/** Bỏ dấu tiếng Việt để tên như "Quản lý kho" thành "quan-ly-kho" thay vì mất ký tự có dấu */
+function stripDiacritics(input: string): string {
   return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D');
+}
+
+function words(input: string): string[] {
+  return stripDiacritics(input)
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .split(/[^A-Za-z0-9]+/)

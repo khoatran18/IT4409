@@ -17,21 +17,26 @@ describe('template FE khung dự án', () => {
         'src/api/types.ts.hbs',
         'src/auth/AuthContext.tsx.hbs',
         'src/auth/ChangePasswordPage.tsx.hbs',
+        'src/auth/CredentialField.tsx.hbs',
         'src/auth/LoginPage.tsx.hbs',
         'src/auth/ProtectedRoute.tsx.hbs',
         'src/auth/RegisterPage.tsx.hbs',
         'src/auth/UsersPage.tsx.hbs',
+        'src/auth/userActions.ts.hbs',
         ...[
           'Button',
           'Card',
           'Chart',
           'Checkbox',
           'Container',
+          'EntityField',
           'Form',
           'Grid',
           'Heading',
           'Input',
+          'InvalidComponent',
           'RefSelect',
+          'SearchField',
           'Select',
           'Stat',
           'Table',
@@ -42,6 +47,8 @@ describe('template FE khung dự án', () => {
         'src/lib/entities.ts.hbs',
         'src/lib/fields.ts.hbs',
         'src/lib/filters.ts.hbs',
+        'src/lib/useFormValidation.ts.hbs',
+        'src/lib/validation.ts.hbs',
         'src/pages/__entity__/DetailPage.tsx.hbs',
         'src/pages/__entity__/FormPage.tsx.hbs',
         'src/pages/__entity__/ListPage.tsx.hbs',
@@ -146,16 +153,20 @@ describe('template FE khung dự án', () => {
     expect(routes).toContain("'/students/:id/edit',");
   });
 
-  it('FormPage: option enum đi qua json, không bị escape HTML', () => {
-    const form = render(join(root, 'src/pages/__entity__/FormPage.tsx.hbs'), buildContext());
-    expect(form).toContain('<option value={ "B \\"quoted\\"" }>');
+  it('FieldMeta: option enum đi qua json, không bị escape HTML', () => {
+    const fields = render(join(root, 'src/types/__entity__.ts.hbs'), buildContext());
+    expect(fields).toContain(JSON.stringify(['A', 'B "quoted"']));
   });
 
   it('client.ts dùng baseURL /api và xử lý 401', () => {
     const client = render(join(root, 'src/api/client.ts.hbs'), buildContext());
     expect(client).toContain("baseURL: '/api'");
-    expect(client).toContain('status === 401');
+    expect(client).toContain('status !== 401');
     expect(client).toContain('Bearer ${token}');
+    // 401 thì làm mới bằng refresh token một lần (dùng chung giữa các request) rồi thử lại
+    expect(client).toContain("/api/auth/refresh");
+    expect(client).toContain('refreshing ??=');
+    expect(client).toContain('retried');
   });
 });
 

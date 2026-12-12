@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Tự sắp xếp vị trí các node trên sơ đồ workflow.
+
 import type { Workflow } from '@codeflow/schema'
 
 export interface Point {

@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Kho trạng thái đăng nhập của Studio (người dùng hiện tại, token).
+
 import { create } from 'zustand'
 import { getTokens, onTokensChange, setTokens } from '../../shared/api'
 import { authApi, type User } from './api'

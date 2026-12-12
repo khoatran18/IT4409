@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio]
+// Guard kiểm tra role của người dùng Studio với decorator @Roles.
+
 import {
   CanActivate,
   ExecutionContext,

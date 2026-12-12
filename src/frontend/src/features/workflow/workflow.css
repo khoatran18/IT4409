@@ -183,3 +183,30 @@
   min-width: 0;
   padding: 6px 10px;
 }
+
+/* Cảnh báo (không chặn): tên values không có nơi cung cấp */
+.wf-warnings ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.wf-warnings code {
+  font-size: 12px;
+}
+
+/* Gợi ý bấm chọn tên values dưới ô nhập của node */
+.wf-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.wf-suggest-chip {
+  padding: 2px 8px;
+  font-size: 12px;
+  border-radius: 999px;
+}

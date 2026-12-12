@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Thao tác thuần trên entity và field (thêm, đổi tên, xóa, tìm tham chiếu) cho tab Data.
+
 import type { ComponentNode, Database, Entity, Field, ProjectSchema } from '@codeflow/schema'
 import type { ENTITY_HOOKS } from '@codeflow/schema'
 import { useSchemaStore } from './store'

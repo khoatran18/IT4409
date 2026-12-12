@@ -31,6 +31,46 @@ services:
       timeout: 3s
       retries: 10
 
+  backend:
+    build:
+      context: .
+      dockerfile: src/backend/Dockerfile
+    container_name: codeflow-studio-backend
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-codeflow}:${POSTGRES_PASSWORD:-codeflow}@postgres:5432/${POSTGRES_DB:-codeflow_studio}
+      REDIS_URL: redis://redis:6379
+      # Giá trị chỉ dành cho chạy local; đặt JWT_SECRET riêng trong .env ở thư mục gốc nếu cần
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-at-least-32-chars}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      TRUST_PROXY: "1"
+      # true: nạp tài khoản dev và dữ liệu mock mỗi lần khởi động (ghi đè schema project mock)
+      SEED_ON_START: ${SEED_ON_START:-false}
+    ports:
+      - "${BACKEND_PORT:-3100}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/v1/auth/me').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: src/frontend/Dockerfile
+    container_name: codeflow-studio-frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
 volumes:
   codeflow_studio_pgdata:
   codeflow_studio_redisdata:

@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Gọi API cấp quyền và nhật ký chia sẻ.
+
 import { api } from '../../shared/api'
 import type { Role } from '../auth'
 

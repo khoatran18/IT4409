@@ -1,3 +1,6 @@
+// [UserApp · frontend · mã do CodeFlow sinh ra]
+// Chặn trang cần đăng nhập hoặc cần role phù hợp; không đủ quyền thì chuyển hướng.
+
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth, type EntityAction } from './AuthContext'

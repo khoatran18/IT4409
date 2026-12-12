@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Khung thẻ dùng chung của giao diện Studio.
+
 import type { HTMLAttributes } from 'react'
 import './ui.css'
 

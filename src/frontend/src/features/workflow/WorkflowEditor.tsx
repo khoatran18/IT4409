@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Trình soạn workflow: danh sách workflow, thêm node, sơ đồ nối node (React Flow), kiểm tra hợp lệ
+// và cảnh báo tên values.
+
 import { Background, Controls, ReactFlow, type Connection, type Edge, type EdgeChange, type NodeChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useMemo, useState } from 'react'
@@ -17,6 +21,7 @@ import {
   useSchemaStore,
   validateWorkflow,
 } from '../../core/schema-store'
+import { unknownValueRefs } from '@codeflow/schema'
 import { useTheme } from '../../shared/theme'
 import { applyToProject } from './actions'
 import { NodeIcon } from './NodeIcon'
@@ -47,6 +52,7 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
 
   const workflow = project.workflows.find((w) => w.id === workflowId) ?? project.workflows[0]
   const issues = useMemo(() => (workflow ? validateWorkflow(workflow, project) : []), [workflow, project])
+  const warnings = useMemo(() => (workflow ? unknownValueRefs(project, workflow) : []), [workflow, project])
   const selected = workflow?.nodes.find((n) => n.id === selectedNodeId)
   const hooks = workflow ? hookUsage(project, workflow.id) : []
 
@@ -229,6 +235,17 @@ export function WorkflowEditor({ workflowId, onSelectWorkflow }: WorkflowEditorP
                 </ul>
               )}
             </div>
+            {warnings.length > 0 && (
+              <div className="wf-warnings" aria-label="Cảnh báo tên values">
+                <ul>
+                  {warnings.map((ref) => (
+                    <li key={`${ref.nodeId}|${ref.prop}|${ref.name}`}>
+                      ⚠ {ref.nodeId}: <code>values.{ref.name}</code> chưa có nơi nào cung cấp (không có ô nhập đặt bindField "{ref.name}" trên trang dùng workflow này, hoặc không phải field của entity)
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </>
         ) : (
           <p className="hint">Chưa có workflow nào. Bấm "Tạo workflow" hoặc gắn từ Properties của một Button.</p>

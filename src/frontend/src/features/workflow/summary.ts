@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Tóm tắt một dòng cho mỗi node (ví dụ "create StockLog") hiện trên sơ đồ.
+
 import type { WorkflowNode } from '@codeflow/schema'
 
 const OPERATORS: Record<string, string> = { eq: '=', neq: '≠', gt: '>', lt: '<', contains: 'chứa', empty: 'rỗng' }

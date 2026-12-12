@@ -1,3 +1,7 @@
+// [UserApp · backend · mã do CodeFlow sinh ra]
+// Route CRUD của một entity (danh sách, chi tiết, tạo, sửa, xóa) gắn kèm xác thực và phân
+// quyền.
+
 import { Router } from 'express';
 import { authorize } from '../../middleware/rbac';
 import { validateBody } from '../../middleware/validate';

@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Khung Xem trước của tab Design: chọn role để xem trang như người dùng đó.
+
 import { Preview } from '../../../core/renderer'
 import { useSchemaStore } from '../../../core/schema-store'
 

@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Thao tác thuần trên workflow: thêm node, nối cạnh, cập nhật cấu hình, kiểm tra đồ thị cho tab
+// Workflow.
+
 import { placeholders, SCOPE_ROOTS } from '@codeflow/schema'
 import type { ComponentNode, ProjectSchema, Workflow, WorkflowEdge, WorkflowNode } from '@codeflow/schema'
 import { configErrors, defaultConfig, getNode, isServerNode } from '../registry'

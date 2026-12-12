@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Vùng thiết kế: vẽ cây component của trang đang chọn và nhận component thả vào.
+
 import { Fragment } from 'react'
 import { useSchemaStore } from '../../../core/schema-store'
 import { DropZone, InsertSlot } from './DropZone'

@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Chạy workflow ngay trong Studio (Xem trước): duyệt node, rẽ nhánh, gọi API giả; dùng cùng
+// runtime với app sinh ra nên kết quả giống nhau.
+
 import {
   assignVariable,
   buildPayload,

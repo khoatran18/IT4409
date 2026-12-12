@@ -1,0 +1,79 @@
+# Image được build bằng Docker máy chủ rồi nạp vào minikube (`minikube image load`, xem README), nên imagePullPolicy: Never.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: codeflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      initContainers:
+        # Chờ Postgres sẵn sàng trước khi backend chạy `prisma migrate deploy`
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432; do echo đợi postgres; sleep 2; done"]
+      containers:
+        - name: backend
+          image: codeflow-backend:local
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: codeflow-secret, key: POSTGRES_PASSWORD }
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef: { name: codeflow-config, key: POSTGRES_USER }
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef: { name: codeflow-config, key: POSTGRES_DB }
+            - name: DATABASE_URL # $(TÊN) lấy từ các biến khai báo phía trên
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+            - name: REDIS_URL
+              value: redis://redis:6379
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: codeflow-secret, key: JWT_SECRET }
+            - name: CORS_ORIGIN
+              valueFrom:
+                configMapKeyRef: { name: codeflow-config, key: CORS_ORIGIN }
+            - name: SEED_ON_START
+              valueFrom:
+                configMapKeyRef: { name: codeflow-config, key: SEED_ON_START }
+            - name: TRUST_PROXY
+              value: "1"
+          # Khởi động gồm migrate và seed nên cho tối đa ~3 phút trước khi coi là lỗi
+          startupProbe:
+            tcpSocket:
+              port: 3000
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            tcpSocket:
+              port: 3000
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 768Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: codeflow
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 3000
+      targetPort: 3000

@@ -1,3 +1,7 @@
+// [CodeFlow · package dùng chung (frontend + backend Studio)]
+// Kiểu dữ liệu đưa vào template Handlebars khi sinh code (tên entity ở nhiều dạng, field, quan hệ,
+// trang, deploy...). Chỉ là kiểu, không có logic.
+
 import type { Database, FieldType, ProjectSchema, ResolvedMiddleware, Theme } from './project-schema';
 
 /**

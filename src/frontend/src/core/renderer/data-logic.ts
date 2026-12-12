@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Logic thuần của component dữ liệu trong preview: field lọc được, tính số liệu Stat, gom nhóm
+// Chart.
+
 import type { Entity, Field } from '@codeflow/schema'
 import type { SampleRow } from './sample-data'
 

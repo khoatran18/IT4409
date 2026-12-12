@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Vùng và vị trí chèn khi thả component vào canvas hoặc vào container.
+
 import { useDroppable } from '@dnd-kit/core'
 import { useContext, type ReactNode } from 'react'
 import { DragLockContext, ROOT_DROP_ID, type DropData } from './drag'

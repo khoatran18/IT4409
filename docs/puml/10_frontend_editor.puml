@@ -1,77 +1,39 @@
 @startuml 10_frontend_editor
 !include _style.iuml
-title Studio frontend: cấu trúc editor (src/frontend/src)
+title Studio Frontend
 
-package "app" {
-  component "router.tsx" as RT
-  component "AppLayout" as AL
+package "Features" {
+  component "Data" as T1
+  component "Roles" as T2
+  component "Design" as T3
+  component "Workflow" as T4
+  component "Theme" as T5
+  component "Security" as T6
+  component "Generate" as T7
+  component "Code" as T8
 }
-package "features" {
-  package "auth" { component "LoginPage / RegisterPage\nProtectedRoute\nstore (token)" as AU }
-  package "projects" { component "ProjectsPage\napi.ts" as PR }
-  package "design (EditorPage)" {
-    component "Palette" as PA
-    component "Canvas · NodeView · DropZone\n(dnd-kit)" as CV
-    component "Properties · PropControl" as PP
-    component "PagesPanel" as PG
-    component "PreviewPane" as PV
-  }
-  package "quản trị project" {
-    component "projects · data (Entity editor + hook)\nroles · generate · code\nworkspaces · sharing" as ADM
-    component "theme (ThemeTab)\nsecurity (SecurityTab)" as TS
-  }
-  package "workflow" {
-    component "WorkflowEditor\n(React Flow)" as WE
-    component "NodeConfigPanel" as NC
-    component "WorkflowNodeView" as WN
-  }
+package "Core" {
+  component "Schema Store" as ST
+  component "Registry" as RG
+  component "Renderer" as RD
 }
-package "core" {
-  package "registry" {
-    component "components.ts\n(13 component, gồm Chart)" as RC
-    component "workflow-nodes.ts\n(8 node)" as RN
-  }
-  package "schema-store" {
-    component "store.ts (Zustand)" as ST
-    component "operations.ts" as OP
-    component "page-operations.ts" as POP
-    component "workflow-operations.ts" as WOP
-    component "entity · role · theme\nmiddleware-operations.ts" as EOP
-  }
-  package "renderer" {
-    component "Preview / RenderNode\nChartView" as RD
-    component "run-workflow.ts\nsample-api · sample-data\ndata-logic" as RW
-  }
-}
-package "shared" {
-  component "api/client\ntokens · errors" as SA
-  component "ui (Button, Input)" as UI
+package "Shared" {
+  component "API Client" as AC
 }
 cloud "Studio API" as API
 
-RT --> AL
-RT --> AU
-RT --> PR
-RT --> PA
-PA --> RC : liệt kê từ registry
-CV --> OP : add / move / remove
-PP --> RC : dựng form theo PropDef
-PP --> OP : sửa props
-PG --> POP
-ADM --> EOP
-TS --> EOP
-EOP --> ST
-ADM --> SA
-WE --> WOP
-NC --> RN : cấu hình theo node def
-OP --> ST
-POP --> ST
-WOP --> ST
-PV --> RD
-RD --> RC
-RD --> RW
-RW ..> ST : đọc workflow
-PR --> SA
-AU --> SA
-SA --> API
+T1 --> ST
+T2 --> ST
+T3 --> ST
+T4 --> ST
+T5 --> ST
+T6 --> ST
+T7 --> ST
+T3 --> RG
+T4 --> RG
+T3 --> RD
+T7 --> AC
+T8 --> AC
+ST --> AC : Lưu
+AC --> API
 @enduml

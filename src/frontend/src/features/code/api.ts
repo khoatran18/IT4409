@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Gọi API xem trước các file sẽ được sinh.
+
 import { api } from '../../shared/api'
 
 export interface CodeFile {

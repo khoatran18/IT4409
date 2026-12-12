@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Biên dịch đồ thị workflow thành hàm TypeScript tuần tự: workflowCode cho trình duyệt,
+// serverWorkflowCode cho hook phía server.
+
 import {
   ENTITY_HOOKS,
   SERVER_NODE_TYPES,

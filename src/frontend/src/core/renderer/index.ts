@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Xuất bộ vẽ preview của Studio.
+
 import './components'
 
 export { Preview } from './Preview'

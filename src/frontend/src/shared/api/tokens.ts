@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Lưu và đọc access token, refresh token của Studio trong localStorage.
+
 export interface Tokens {
   accessToken: string
   refreshToken: string

@@ -11,6 +11,7 @@ import {
   setPageEvent,
   setRequireRole,
   setRoute,
+  entityRouteWarning,
   validateRoute,
 } from './page-operations'
 
@@ -45,8 +46,18 @@ describe('removePage', () => {
   it('xóa page và đếm tham chiếu navigate còn trỏ tới route đã xóa', () => {
     const project = inventory()
     const result = removePage(project, 'new-product')
-    expect(result.project.pages.map((p) => p.id)).toEqual(['products', 'dashboard'])
+    expect(result.project.pages.map((p) => p.id)).toEqual(['products', 'dashboard', 'quick-add'])
     expect(result.dangling).toBe(1)
+  })
+})
+
+describe('entityRouteWarning', () => {
+  it('cảnh báo khi route trùng trang tự sinh của entity, kể cả khác tên tham số', () => {
+    const project = inventory()
+    for (const route of ['/products', '/products/new', '/products/:id', '/products/:productId/edit']) {
+      expect(entityRouteWarning(project, route)).toMatch(/không hiện/)
+    }
+    expect(entityRouteWarning(project, '/inventory')).toBeNull()
   })
 })
 
@@ -55,16 +66,16 @@ describe('setRoute / validateRoute', () => {
     const project = inventory()
     expect(validateRoute(project, 'products')).toMatch(/bắt đầu/)
     expect(validateRoute(project, '/a b')).toMatch(/khoảng trắng/)
-    expect(validateRoute(project, '/products/new')).toMatch(/đã được dùng/)
-    expect(validateRoute(project, '/products', 'products')).toBeNull()
-    expect(setRoute(project, 'new-product', '/products').error).toBeDefined()
+    expect(validateRoute(project, '/inventory/new-product')).toMatch(/đã được dùng/)
+    expect(validateRoute(project, '/inventory', 'products')).toBeNull()
+    expect(setRoute(project, 'new-product', '/inventory').error).toBeDefined()
   })
 
   it('đổi route cập nhật node navigate trỏ tới route cũ', () => {
-    const result = setRoute(inventory(), 'new-product', '/products/add')
+    const result = setRoute(inventory(), 'new-product', '/inventory/add')
     expect(result.error).toBeUndefined()
-    expect(result.project.pages[1].route).toBe('/products/add')
-    expect(result.project.workflows[0].nodes[0].config.to).toBe('/products/add')
+    expect(result.project.pages[1].route).toBe('/inventory/add')
+    expect(result.project.workflows[0].nodes[0].config.to).toBe('/inventory/add')
   })
 })
 
@@ -76,9 +87,9 @@ describe('setRequireRole / movePage', () => {
 
   it('đổi thứ tự menu; ở biên thì không đổi', () => {
     const project = inventory()
-    expect(movePage(project, 'products', 'down').pages.map((p) => p.id)).toEqual(['new-product', 'products', 'dashboard'])
+    expect(movePage(project, 'products', 'down').pages.map((p) => p.id)).toEqual(['new-product', 'products', 'dashboard', 'quick-add'])
     expect(movePage(project, 'products', 'up')).toBe(project)
-    expect(movePage(project, 'dashboard', 'down')).toBe(project)
+    expect(movePage(project, 'quick-add', 'down')).toBe(project)
   })
 })
 

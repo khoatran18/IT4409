@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Bước 5: định dạng file sinh ra bằng Prettier với cấu hình cố định.
+
 import { extname } from 'node:path';
 import { format as prettierFormat, type Options } from 'prettier';
 import type { GeneratedFile } from '../types';

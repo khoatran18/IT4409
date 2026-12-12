@@ -12,7 +12,9 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { ConfigService } from '../config/config.service';
 import { parseTrustProxy } from '../config/env';
+import { PrismaService } from '../prisma/prisma.service';
 import { REDIS } from '../redis/redis.module';
+import { RateLimit } from './decorators/rate-limit.decorator';
 import { Public } from './decorators/public.decorator';
 import { Roles } from './decorators/roles.decorator';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
@@ -29,6 +31,13 @@ class ProbeController {
     return 'open';
   }
 
+  @Public()
+  @RateLimit('login')
+  @Get('login')
+  login() {
+    return 'login';
+  }
+
   @Roles('admin')
   @Get('admin')
   admin() {
@@ -41,28 +50,33 @@ class FakeRedis {
   failing = false;
   keys: string[] = [];
 
-  incr(key: string) {
+  eval(_script: string, _keyCount: number, key: string) {
     if (this.failing) return Promise.reject(new Error('redis down'));
     this.keys.push(key);
     const next = (this.counts.get(key) ?? 0) + 1;
     this.counts.set(key, next);
-    return Promise.resolve(next);
-  }
-  expire() {
-    return Promise.resolve(1);
-  }
-  ttl() {
-    return Promise.resolve(30);
+    return Promise.resolve([next, 30]);
   }
 }
 
 const LIMIT = 3;
 const SECRET = 'x'.repeat(32);
+const USER_ID = '6518fabf-496e-4589-bc1b-792dc658a2e2';
+const ADMIN_ID = '4116997a-0eda-4155-99ae-33caa2f43c95';
 
 @Module({
   imports: [JwtModule.register({ secret: SECRET })],
   controllers: [ProbeController],
   providers: [
+    {
+      provide: PrismaService,
+      useValue: {
+        user: {
+          findUnique: ({ where: { id } }: { where: { id: string } }) =>
+            Promise.resolve({ id, role: id === ADMIN_ID ? 'admin' : 'user' }),
+        },
+      },
+    },
     { provide: REDIS, useClass: FakeRedis },
     {
       provide: ConfigService,
@@ -101,7 +115,11 @@ describe('middleware 4 lớp của Studio', () => {
     jwt = app.get(JwtService);
   }
 
-  const token = (role: string) => jwt.signAsync({ sub: 'u1', role });
+  const token = (role: string) =>
+    jwt.signAsync(
+      { sub: role === 'admin' ? ADMIN_ID : USER_ID, role },
+      { expiresIn: '1m' },
+    );
   const http = () => request(app.getHttpServer());
 
   afterEach(() => app.close());
@@ -141,6 +159,14 @@ describe('middleware 4 lớp của Studio', () => {
     redis.failing = true;
     for (let i = 0; i < LIMIT + 2; i++)
       await http().get('/probe/open').expect(200);
+  });
+
+  it('Redis lỗi thì từ chối đăng nhập và vẫn cho đọc tuyến thông thường', async () => {
+    await boot('false');
+    await http().get('/probe/login').expect(200);
+    redis.failing = true;
+    await http().get('/probe/login').expect(503);
+    await http().get('/probe/open').expect(200);
   });
 
   it('không tin proxy thì mọi X-Forwarded-For dùng chung một khóa theo IP kết nối', async () => {

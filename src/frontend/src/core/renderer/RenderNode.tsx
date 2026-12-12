@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Vẽ một node component của schema (và các con) thành giao diện, theo renderer đã đăng ký cho loại
+// component.
+
 import type { ComponentNode } from '@codeflow/schema'
 import { createElement } from 'react'
 import { getRenderer } from './registry'

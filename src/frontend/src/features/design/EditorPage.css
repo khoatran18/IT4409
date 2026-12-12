@@ -416,3 +416,19 @@
   display: block;
   line-height: 1.4;
 }
+
+/* Chỉ dẫn component ở Palette: fixed để không bị cắt bởi vùng cuộn của panel */
+.palette-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: 280px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--surface, #fff);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+  pointer-events: none;
+}

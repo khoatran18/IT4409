@@ -1,10 +1,14 @@
 {{#if middleware.securityHeaders.enabled}}
+// [UserApp · backend · mã do CodeFlow sinh ra]
+// Gắn các header bảo mật HTTP. Chỉ có khi bật ở tab Bảo mật.
+
 import type { NextFunction, Request, Response } from 'express';
 
 /** Header bảo mật cho mọi phản hồi API; no-store để token và dữ liệu không bị cache ở trình duyệt hay proxy */
 export function securityHeaders(_req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cache-Control', 'no-store');
   next();

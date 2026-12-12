@@ -1,4 +1,4 @@
-# {{project.name}}
+# {{md project.name}}
 
 Ứng dụng được sinh bởi CodeFlow Studio, gồm ba container: `frontend` (nginx + giao diện React), `backend` (Node + Prisma) và `db` ({{deploy.db.id}}).
 
@@ -9,7 +9,7 @@ Chỉ cần Docker (có `docker compose`).
 - Linux / macOS: `bash start.sh` (hoặc `chmod +x start.sh && ./start.sh`)
 - Windows: bấm đúp `start.bat`, hoặc chạy `start.ps1` trong PowerShell
 
-Script tự tạo `.env` từ `.env.example` nếu chưa có (giữ nguyên `.env` đã có), rồi chạy `docker compose up -d --build --wait`. Xong sẽ in địa chỉ truy cập, mặc định http://localhost:8080.
+Script tự tạo `.env` từ `.env.example` nếu chưa có (giữ nguyên `.env` đã có), rồi chạy `docker compose up -d --build --wait`. Xong sẽ in địa chỉ truy cập, mặc định http://localhost:18437.
 
 Lần đầu build mất vài phút vì phải tải image và cài thư viện.
 
@@ -41,10 +41,14 @@ Mọi đường dẫn bắt đầu bằng `/api`, gửi `Authorization: Bearer <
 
 Lỗi trả dạng `{ "error": { "code", "message", "details" } }`; `422` sai dữ liệu, `409` trùng giá trị unique hoặc bản ghi còn được tham chiếu.
 
+Máy chủ kiểm tra quyền hiện tại mỗi lần xác thực. Khóa tài khoản hoặc đổi mật khẩu thu hồi các phiên cũ. Đăng xuất thu hồi token làm mới; token truy cập đã cấp hết hạn sau `JWT_ACCESS_TTL`.
+
 {{#if hooks.length}}
 ## Hook phía server
 
-Workflow chạy trên backend sau khi thao tác ghi thành công (mã nguồn: `backend/src/workflows/index.ts`). Hook chạy với quyền hệ thống, không kích hoạt hook khác, và lỗi của hook chỉ được ghi log (`Hook thất bại`), không làm hỏng response.
+Workflow chạy sau khi thao tác ghi thành công. Call API trong hook chỉ thao tác trên các bảng dự án bằng Prisma. Hook giữ phạm vi chủ sở hữu của người thao tác cho bảng ownerOnly; với bảng khác, hook dùng quyền hệ thống được cấu hình khi thiết kế. Hook không kích hoạt hook khác.
+
+Mỗi vòng lặp tối đa 1.000 phần tử, mỗi hook tối đa 5.000 bước và 5 giây trong giao dịch riêng. Khi hook thất bại, các thay đổi của hook được hoàn tác và ghi log `Hook thất bại`. Yêu cầu ban đầu vẫn trả kết quả ghi thành công.
 
 | Entity | Sự kiện | Workflow |
 |---|---|---|
@@ -66,7 +70,7 @@ Workflow chạy trên backend sau khi thao tác ghi thành công (mã nguồn: `
 | `DB_PORT` | Cổng database mở ra máy host (chỉ localhost) |
 | `JWT_SECRET`, `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | Ký token đăng nhập |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tài khoản admin đầu tiên, chỉ được tạo khi chưa có user nào (đổi giá trị sau đó không đổi mật khẩu; dùng chức năng đổi mật khẩu) |
-| `FRONTEND_PORT` | Cổng truy cập ứng dụng (mặc định 8080) |
+| `FRONTEND_PORT` | Cổng truy cập ứng dụng (mặc định 18437) |
 {{#if middleware.rateLimit.enabled}}
 | `RATE_LIMIT_PER_MIN`, `LOGIN_RATE_LIMIT_PER_MIN` | Giới hạn số request mỗi phút cho mỗi IP; đăng nhập, đăng ký và làm mới token dùng giới hạn chặt hơn |
 {{/if}}

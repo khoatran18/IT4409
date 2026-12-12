@@ -52,7 +52,7 @@ if ($exitCode -ne 0) {
 }
 
 $port = Read-Env 'FRONTEND_PORT'
-if (-not $port) { $port = '8080' }
+if (-not $port) { $port = '18437' }
 $admin = Read-Env 'ADMIN_EMAIL'
 Write-Host ''
 Write-Host "Ung dung da chay tai http://localhost:$port"

@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Icon cho từng loại node workflow.
+
 import { CircleHelp, Database, GitBranch, MessageSquare, Navigation, Repeat, Timer, Variable, Workflow } from 'lucide-react'
 
 /** Icon của từng loại node workflow (palette và node trên canvas). */

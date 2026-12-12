@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio]
+// API xác thực của Studio: đăng ký, đăng nhập, làm mới token, đăng xuất, thông tin tài khoản.
+
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -34,8 +37,8 @@ export class AuthController {
 
   @HttpCode(204)
   @Post('logout')
-  async logout(@Body() dto: RefreshTokenDto) {
-    await this.auth.logout(dto.refreshToken);
+  async logout(@CurrentUser() user: AuthUser, @Body() dto: RefreshTokenDto) {
+    await this.auth.logout(user.id, dto.refreshToken);
   }
 
   @Get('me')

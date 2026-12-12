@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Cách vẽ các component cơ bản và layout (Text, Heading, Button, Input, Select, Checkbox,
+// Container, Grid, Card) trong canvas và preview.
+
 import type { CSSProperties } from 'react'
 import { resolveProps } from '../registry'
 import { usePreview } from './context'

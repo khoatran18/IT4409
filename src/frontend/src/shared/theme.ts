@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Chế độ sáng và tối của Studio, lưu lại lựa chọn.
+
 import { useSyncExternalStore } from 'react'
 
 export type Theme = 'light' | 'dark'

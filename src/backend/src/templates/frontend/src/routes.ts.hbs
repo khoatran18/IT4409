@@ -1,5 +1,10 @@
+// [UserApp · frontend · mã do CodeFlow sinh ra]
+// Bảng route: route của các trang entity tự sinh và route trang thiết kế; route trùng thì
+// trang entity thắng.
+
 /** Route do trang entity (danh sách, thêm, chi tiết, sửa) và trang tài khoản chiếm; page tùy biến trùng route này bị bỏ qua. */
 export const reservedRoutes: string[] = [
+  '/login',
   '/users',
   '/account/password',
 {{#if auth.allowSelfRegister}}

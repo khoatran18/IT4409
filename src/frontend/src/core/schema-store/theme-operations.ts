@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Thao tác thuần trên theme của app sinh ra (màu nhấn, bo góc) cho tab Giao diện.
+
 import { DEFAULT_THEME, resolveTheme, themeSchema, type ProjectSchema, type Theme } from '@codeflow/schema'
 
 /** Các bộ màu nhấn có sẵn để chọn nhanh */

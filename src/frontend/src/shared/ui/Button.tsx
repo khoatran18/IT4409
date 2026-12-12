@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Nút bấm dùng chung của giao diện Studio.
+
 import type { LucideIcon } from 'lucide-react'
 import type { ButtonHTMLAttributes } from 'react'
 import './ui.css'

@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio]
+// Nối project đã lưu với bộ sinh code: lấy schema, kiểm tra quyền, sinh secret mới, gọi pipeline
+// và đổi lỗi schema thành 422 có chi tiết.
+
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../common/filters/all-exceptions.filter';
 import type { AuthUser } from '../../common/types';

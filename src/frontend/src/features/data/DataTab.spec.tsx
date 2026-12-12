@@ -2,7 +2,7 @@
 import { createEmptyProject, schoolAdminSample, shopSample } from '@codeflow/schema'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useSchemaStore } from '../../core/schema-store'
-import { click, mount, setValue, unmountAll } from '../../shared/testing/dom'
+import { click, flush, mount, setValue, unmountAll } from '../../shared/testing/dom'
 import { DataTab } from './DataTab'
 
 const project = () => useSchemaStore.getState().project
@@ -42,6 +42,25 @@ describe('DataTab', () => {
     expect(project().entities.map((e) => e.name)).toEqual(['Student', 'Book'])
   })
 
+  it('tên có dấu tiếng Việt tự đổi thành tên không dấu khi rời ô, ở cả entity và field', async () => {
+    const root = await mount(<DataTab />)
+    await click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Thêm entity')!)
+    const name = root.querySelector<HTMLInputElement>('.data-editor .ui-input')!
+    await setValue(name, 'Sản phẩm')
+    expect(project().entities.map((e) => e.name)).toEqual(['Student', 'Entity1'])
+    name.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await flush()
+    expect(project().entities.map((e) => e.name)).toEqual(['Student', 'SanPham'])
+    expect(root.querySelector('.data-editor .data-error')).toBeNull()
+
+    await click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Thêm field')!)
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="Tên field"]')!
+    await setValue(field, 'giá bán')
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await flush()
+    expect(entity('SanPham')?.fields.map((f) => f.name)).toEqual(['giaBan'])
+  })
+
   it('field dùng tên dành riêng hiện lỗi ngay và trong danh sách tổng hợp', async () => {
     const root = await mount(<DataTab />)
     const first = root.querySelector<HTMLInputElement>('input[aria-label="Tên field"]')!
@@ -51,6 +70,74 @@ describe('DataTab', () => {
     await setValue(first, 'title')
     expect(root.querySelector('.data-fields .data-error')).toBeNull()
     expect(root.querySelector('.data-issues')).toBeNull()
+  })
+
+  it.each([
+    ['string', 'ệ'.repeat(255), 'ệ'.repeat(256)],
+    ['text', 'ệ'.repeat(65535), 'ệ'.repeat(65536)],
+    ['date', '2000-02-29', '1900-02-29'],
+    ['number', '-0.25', '1e999'],
+  ] as const)('mặc định kiểu %s kiểm tra ngay và giữ giá trị hợp lệ', async (type, valid, invalid) => {
+    const root = await mount(<DataTab />)
+    if (type !== 'string') await setValue(root.querySelector<HTMLSelectElement>('select[aria-label="Kiểu của name"]')!, type)
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="Mặc định của name"]')!
+    await setValue(field, valid)
+    const expected = type === 'number' ? Number(valid) : valid
+    expect(entity('Student')?.fields[0].default).toBe(expected)
+    await setValue(field, invalid)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.getAttribute('role')).toBe('alert')
+    expect(entity('Student')?.fields[0].default).toBe(expected)
+  })
+
+  it('ngày mặc định nhận hai biên năm, từ chối năm ngoài khoảng', async () => {
+    const root = await mount(<DataTab />)
+    await setValue(root.querySelector<HTMLSelectElement>('select[aria-label="Kiểu của name"]')!, 'date')
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Mặc định của name"]')!
+    for (const value of ['1000-01-01', '9999-12-31']) {
+      await setValue(input, value)
+      expect(entity('Student')?.fields[0].default).toBe(value)
+    }
+    for (const value of ['0999-12-31', '10000-01-01', '2024-04-31', '2024-1-01']) {
+      await setValue(input, value)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      expect(entity('Student')?.fields[0].default).toBe('9999-12-31')
+    }
+  })
+
+  it('enum báo lựa chọn dài, rỗng, trùng, quá nhiều và mặc định không còn trong danh sách', async () => {
+    const root = await mount(<DataTab />)
+    await setValue(root.querySelector<HTMLSelectElement>('select[aria-label="Kiểu của name"]')!, 'enum')
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Lựa chọn của name"]')!
+    const options = ['đ'.repeat(255), ...Array.from({ length: 99 }, (_, i) => `Mục ${i}`)]
+    await setValue(input, options.join(','))
+    expect(input.getAttribute('aria-invalid')).toBe('false')
+    for (const value of ['đ'.repeat(256), 'A, ,B', 'A,A', [...options, 'Mục cuối'].join(',')]) {
+      await setValue(input, value)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+    }
+    await setValue(input, 'A,B')
+    const defaultInput = root.querySelector<HTMLSelectElement>('select[aria-label="Mặc định của name"]')!
+    await setValue(defaultInput, 'B')
+    expect(entity('Student')?.fields[0].default).toBe('B')
+    await setValue(input, 'A')
+    expect(defaultInput.getAttribute('aria-invalid')).toBe('true')
+    await setValue(defaultInput, 'A')
+    expect(defaultInput.getAttribute('aria-invalid')).toBe('false')
+    await setValue(input, '')
+    await setValue(defaultInput, '')
+    expect(entity('Student')?.fields[0].default).toBeUndefined()
+  })
+
+  it('tên entity nhận 50 chữ không dấu và giữ tên cũ khi quá dài', async () => {
+    const root = await mount(<DataTab />)
+    const input = root.querySelector<HTMLInputElement>('.data-editor input.ui-input')!
+    const limit = 'A'.repeat(50)
+    await setValue(input, limit)
+    expect(project().entities[0].name).toBe(limit)
+    await setValue(input, `${limit}x`)
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(project().entities[0].name).toBe(limit)
   })
 
   it('đổi kiểu sang enum, nhập lựa chọn và mặc định', async () => {

@@ -1,37 +1,45 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Helper theo field: biểu thức Zod, kiểu và mặc định Prisma, chuỗi JSON an toàn cho giá trị người
+// dùng nhập.
+
 import type { EntityContext, FieldContext, FieldType } from '@codeflow/schema';
+import { LIMITS } from '../../schema-validator/db-limits';
 import { pascalCase } from './case';
 
 /** Chuỗi literal hợp lệ trong TS, JSON và Prisma, kể cả khi giá trị có dấu nháy hay xuống dòng */
 export const json = (value: unknown): string => JSON.stringify(value);
-
-const MAX_LENGTH = { string: 255, text: 65535 } as const;
 
 /** Biểu thức Zod cho một field, dùng ở template schema của entity */
 export function zodExpr(field: FieldContext): string {
   let expr: string;
   switch (field.type) {
     case 'string':
-    case 'text':
-      expr = `z.string()${field.required ? '.min(1)' : ''}.max(${MAX_LENGTH[field.type]})`;
+    case 'text': {
+      const requiredText = field.required
+        ? ".refine((value) => value.trim().length > 0, 'Cần nhập giá trị')"
+        : '';
+      expr = `z.string().max(${LIMITS[field.type]}).refine((value) => isSafeText(value, ${field.type === 'text'}), 'Văn bản chứa ký tự không hợp lệ')${requiredText}`;
       break;
+    }
     case 'number':
-      expr = 'z.number()';
+      expr = 'z.number().finite()';
       break;
     case 'boolean':
       expr = 'z.boolean()';
       break;
     case 'date':
-      expr = 'z.coerce.date()';
+      expr =
+        "z.iso.date('Ngày phải có dạng YYYY-MM-DD').refine(isCalendarDate, 'Ngày không hợp lệ').transform((value) => new Date(value))";
       break;
     case 'enum':
-      expr = `z.enum([${field.options.map(json).join(', ')}])`;
+      expr = `z.enum([${field.options.map(json).join(', ')}]).refine(isSafeText, 'Văn bản chứa ký tự không hợp lệ')`;
       break;
     case 'ref':
-      expr = 'z.string().min(1)';
+      expr = "z.uuid('Mã bản ghi không hợp lệ')";
       break;
   }
   if (field.default !== undefined && field.type !== 'date') {
-    return `${expr}.default(${json(field.default)})${field.required ? '' : '.nullable()'}`;
+    return `${expr}.prefault(${json(field.default)})${field.required ? '' : '.nullable()'}`;
   }
   return field.required ? expr : `${expr}.nullish()`;
 }

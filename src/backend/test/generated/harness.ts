@@ -1,3 +1,7 @@
+// [CodeFlow · test]
+// Công cụ test: sinh app thật, ghi ra thư mục tạm, dựng DB bằng Docker để chạy test với app sinh
+// ra.
+
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';

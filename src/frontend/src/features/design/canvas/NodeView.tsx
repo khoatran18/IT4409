@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Vẽ một component trong canvas kèm khung chọn và khả năng kéo để sắp xếp lại.
+
 import type { ComponentNode, Entity } from '@codeflow/schema'
 import { useDndContext, useDraggable } from '@dnd-kit/core'
 import { Fragment, useContext, type CSSProperties } from 'react'

@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Thao tác thuần trên cây component (thêm, di chuyển, xóa, cập nhật prop, gắn sự kiện) cho tab
+// Design.
+
 import type { ComponentNode, Page, ProjectSchema } from '@codeflow/schema'
 import { defaultProps, get } from '../registry'
 

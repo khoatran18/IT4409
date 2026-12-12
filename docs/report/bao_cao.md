@@ -80,12 +80,12 @@ Ba role của Studio theo thứ bậc `admin > staff > user`; UserApp có `admin
 ## 3. Thiết kế hệ thống
 
 ### 3.1. Kiến trúc tổng thể
-Monorepo pnpm gồm 3 gói: `src/schema` (hợp đồng), `src/backend` (API + generator + template), `src/frontend` (editor). Cả backend và frontend cùng import Zod/type từ `@codeflow/schema`, nên Project Schema là nguồn sự thật duy nhất.
+Monorepo pnpm gồm 3 gói: `src/schema` (hợp đồng), `src/backend` (API + generator + template), `src/frontend` (editor). Cả backend và frontend cùng import Zod/type từ `@codeflow/schema`, nên Project Schema là nguồn sự thật duy nhất. Hai khái niệm dùng xuyên suốt: **CodeFlow** là công cụ Studio cùng bộ sinh code; **UserApp** là ứng dụng trong file zip do CodeFlow sinh ra.
 
 *Hình 3.1 – Kiến trúc tổng thể: `docs/puml/02_system_architecture.puml`*
 
 ### 3.2. Studio backend
-Mỗi module NestJS đảm nhiệm một nhóm API dưới tiền tố `/api/v1`. Các lớp bảo vệ khai báo toàn cục (`APP_GUARD`) theo thứ tự: logger (middleware) → `RateLimitGuard` → `JwtAuthGuard` → `RolesGuard`; kết quả bọc `{data}` bởi interceptor, lỗi chuẩn hóa bởi `AllExceptionsFilter`.
+Mỗi module NestJS đảm nhiệm một nhóm API dưới tiền tố `/api/v1` và theo **3 tầng**: Controller (nhận HTTP) → Service (nghiệp vụ, kiểm tra quyền, transaction) → Prisma (truy cập PostgreSQL). Trước khi vào controller, mọi request đi qua lớp bảo vệ toàn cục: header bảo mật, log kèm mã yêu cầu, CORS, chặn body không phải JSON, `ValidationPipe`, rồi các guard theo thứ tự `RateLimitGuard` → `JwtAuthGuard` → `RolesGuard`. Kết quả bọc `{data}` bởi interceptor, lỗi chuẩn hóa bởi `AllExceptionsFilter`.
 
 | Module | Endpoint chính |
 |---|---|
@@ -96,7 +96,7 @@ Mỗi module NestJS đảm nhiệm một nhóm API dưới tiền tố `/api/v1`
 | workspaces | `GET/POST /workspaces`, `GET/POST /workspaces/:id/members`, `DELETE …/members/:userId` |
 | grants | `GET/POST /projects/:id/grants`, `DELETE …/grants/:userId`, `GET /projects/:id/audit` |
 
-*Hình 3.2 – Module backend: `docs/puml/03_backend_modules.puml`*
+*Hình 3.2 – Middleware và 3 tầng của Studio backend: `docs/puml/03_backend_modules.puml`*
 
 ### 3.3. Cơ sở dữ liệu Studio
 7 bảng: `users`, `refresh_tokens`, `projects` (cột `schema` kiểu JSON + `version`), `workspaces`, `workspace_members`, `project_grants`, `audit_logs`. Bảng `audit_logs` cố ý **không có khóa ngoại** để nhật ký còn nguyên sau khi xóa project hoặc user.
@@ -109,37 +109,31 @@ Cấu trúc gồm `meta`, `theme`, `middleware` (tên, version, database), `enti
 *Hình 3.4 – Lớp Project Schema: `docs/puml/05_project_schema_class.puml`*
 
 ### 3.5. Bộ sinh mã (Generator)
-Pipeline 6 bước: `validate → normalize → buildContext → render → formatFiles → pack` (+ `toZip`). `DbProfile` (Strategy + Registry) gói mọi khác biệt giữa PostgreSQL và MySQL (kiểu Prisma, image, healthcheck, driver adapter). Template đặt tên `__entity__` / `__page__` để lặp theo entity/page; file `.hbs` render ra rỗng thì bị bỏ.
+Pipeline 7 bước: `validate → normalize → buildContext → render → format → pack → zip`. Bước 1 dùng Zod (qua `@codeflow/schema`), bước 4 dùng Handlebars, bước 5 dùng Prettier, bước 7 dùng fflate; bước 2, 3, 6 là TypeScript thuần. Lúc lưu project chỉ kiểm tra mức bản nháp (đúng kiểu, thiếu thông tin vẫn lưu được); lúc Generate mới kiểm tra đầy đủ. `DbProfile` (Strategy + Registry) gói mọi khác biệt giữa PostgreSQL và MySQL (kiểu Prisma, image, healthcheck, driver adapter). Template đặt tên `__entity__` / `__page__` để lặp theo entity/page; file `.hbs` render ra rỗng thì bị bỏ.
 
-*Hình 3.5 – Pipeline: `docs/puml/06_generator_pipeline.puml`*
+*Hình 3.5 – Từ Project Schema trong DB đến file ZIP: `docs/puml/06_generator_pipeline.puml`*
 
-### 3.6. Luồng Generate
+### 3.6. Từ kéo thả đến lưu DB, và luồng Generate
+Mọi thao tác ở Studio chỉ sửa một JSON (Project Schema) giữ trong kho Zustand; bấm Lưu thì JSON đó (kèm `version`) được gửi lên và lưu vào cột `schema` của bảng `projects`.
+
+
 *Hình 3.6 – Sequence Generate: `docs/puml/07_seq_generate.puml`*
 
-### 3.7. Xác thực và phân quyền
-Access token là JWT; refresh token là chuỗi ngẫu nhiên, DB chỉ lưu hash SHA-256, dùng một lần (xoay vòng).
-
-*Hình 3.7 – Sequence xác thực: `docs/puml/08_seq_auth.puml`*
-
-Quyền project = `effectiveAccess` (admin và chủ sở hữu là `edit`, người khác theo grant). Hàm thuần `canGrant` kiểm tra năm điều kiện từ chối (người cấp là `user`, role không thấp hơn, mức cao hơn mức mình có, `edit` cho `user`, cấp cho chủ project); cấp/đổi/thu hồi ghi audit trong cùng transaction.
-
-*Hình 3.8 – Quy tắc cấp quyền: `docs/puml/09_grant_policy.puml`*
-
-### 3.8. Studio frontend (editor)
+### 3.7. Studio frontend (editor)
 `core/registry` định nghĩa component và node workflow; `core/schema-store` giữ Project Schema bằng Zustand với các hàm thuần (`operations`, `page-operations`, `workflow-operations`) nên dễ kiểm thử; `core/renderer` vẽ Preview và mô phỏng workflow; `features/*` là giao diện (đăng nhập, project, Entity editor, Roles, Generate, Xem code, Workspace, Chia sẻ, Giao diện, Bảo mật, editor, workflow). Studio có giao diện sáng/tối (bảng màu "Ember").
 
-*Hình 3.9 – Cấu trúc editor: `docs/puml/10_frontend_editor.puml`*
+*Hình 3.7 – Các khối chính của editor: `docs/puml/10_frontend_editor.puml`*
 
-### 3.9. Workflow
+### 3.8. Workflow
 Workflow bị ràng buộc là **cây** (đúng một node bắt đầu, không vòng, condition có hai nhánh) nên mỗi node biên dịch thành một khối lệnh nối tiếp, `condition` thành `if/else`, không cần máy trạng thái. Phần nội suy chuỗi, biến và bộ chặn bước nằm ở `workflow-runtime` trong `@codeflow/schema`, dùng chung cho Preview và code sinh ra (có test so khớp hai phía). Workflow gắn vào entity (`hooks`) chạy trên backend của UserApp và chỉ được dùng node `callApi`, `condition`, `setVariable`, `forEach`. Hàm `matches()` của code sinh ra là bản sao của `evaluateCondition` ở Preview, nên cùng workflow cho cùng kết quả ở cả hai nơi.
 
-*Hình 3.10 – Biên dịch workflow: `docs/puml/11_workflow_compile.puml`*
 
-### 3.10. UserApp sinh ra
-Ba container: `db` → `backend` (healthcheck `/api/health`) → `frontend` (Nginx proxy `/api/`). Backend chạy `prisma db push` rồi `seed` (tạo admin khi bảng `users` trống, không ghi đè mật khẩu). Thứ tự middleware: logger → rateLimit → securityHeaders → cors → json → authenticate → authorize → validate → errorHandler.
+### 3.9. UserApp sinh ra
+Ba container: `db` → `backend` (healthcheck `/api/health`) → `frontend` (Nginx proxy `/api/`). Backend chạy `prisma db push` rồi `seed` (tạo admin khi bảng `users` trống, không ghi đè mật khẩu). Backend theo 3 tầng như Studio: Route + Controller → Service (ownerOnly, kiểm tra ref, chạy hook workflow) → Prisma. Thứ tự middleware: header bảo mật → log → CORS (nếu bật) → giới hạn request → đọc JSON; theo từng route: `authenticate` → `authorize` → `validate`; lỗi đi qua `errorHandler`. Khóa đăng nhập chỉ áp cho `/auth/login`.
 
-*Hình 3.11 – Triển khai UserApp: `docs/puml/12_generated_app_deployment.puml`*
-*Hình 3.12 – Một request CRUD của UserApp: `docs/puml/13_seq_userapp_crud.puml`*
+*Hình 3.8 – Triển khai UserApp: `docs/puml/12_generated_app_deployment.puml`*
+*Hình 3.9 – Middleware và 3 tầng của UserApp: `docs/puml/15_userapp_layers.puml`*
+*Hình 3.10 – Một request CRUD của UserApp: `docs/puml/13_seq_userapp_crud.puml`*
 
 ---
 
@@ -158,7 +152,7 @@ src/backend/
   src/templates/              backend/ · frontend/ · root/  (Handlebars)
 src/frontend/src/
   app/ · core/{registry,schema-store,renderer} · features/{auth,projects,design,workflow} · shared/
-docs/                         process, puml, report
+docs/                         puml (sơ đồ PlantUML), report
 ```
 
 ### 4.2. Chạy môi trường phát triển
@@ -178,19 +172,49 @@ pnpm --filter frontend dev
 - `ref` dùng cột `<tên>Id`, khóa ngoại `onDelete: Restrict`, API trả `<tên>: {id, label}`, xóa bản ghi còn tham chiếu trả 409.
 - Owner-only: `ownerId` do server gán, mọi truy vấn đi qua `ownerScope(user)`, bản ghi của người khác trả 404.
 
+
+### 4.4. Triển khai
+Studio có 3 cách chạy, hướng dẫn chi tiết trong `README.md`:
+
+| Cách | Dùng khi | File cấu hình |
+|---|---|---|
+| Docker Compose | Chạy nhanh trên máy: Postgres, Redis, backend, frontend | `docker-compose.yml` |
+| Kubernetes (minikube) | Chạy trong cluster cục bộ, build image thẳng trong minikube | `k8s/*.yaml` |
+| Cloud (Render) | Triển khai công khai, tự deploy sau khi CI xanh | `render.yaml` và `.github/workflows/ci.yml` |
+
+Ở cả ba cách, frontend dùng nginx chuyển tiếp `/api/` sang backend nên trình duyệt chỉ gọi một địa chỉ. UserApp sinh ra có `docker-compose.yml` riêng trong file ZIP.
+
 ---
 
 ## 5. Kiểm thử
 
-| Loại | Phạm vi |
-|---|---|
-| Unit | generator, helpers (`jsx`, `workflow`, `case`), policy `canGrant`/`effectiveAccess`, thứ tự middleware, store/operations, registry, renderer, `run-workflow` |
-| Snapshot | đầu ra của pipeline (`pipeline.spec.ts.snap`) |
-| Kiểm thử template | sinh frontend bằng generator thật cho nhiều schema mẫu, `npm install`, `tsc --noEmit`, `vite build` |
-| E2E (cần Docker) | sinh ZIP → giải nén → `docker compose up` → gọi API trên PostgreSQL và MySQL thật |
-| Bảo mật | chuỗi độc hại đi qua generator, owner-only, 401/403/404, khóa tài khoản, refresh dùng lại |
+### 5.1. Các nhóm test và số liệu
+Số liệu lấy từ lần chạy gần nhất.
 
-Chạy: `pnpm test` (unit/snapshot), `pnpm --filter backend test:e2e`, `test:templates-fe`, `test:generated` (cần Docker).
+| Nhóm | Số test | Phạm vi |
+|---|---|---|
+| Schema | 49 | Kiểm tra cấu trúc Project Schema, luật thuộc tính component, runtime workflow |
+| Studio frontend | 385 | Thiết kế giao diện, vẽ workflow, Xem trước, các thao tác sửa schema |
+| Backend: kiểm tra schema | 97 | Validate dữ liệu đầu vào (tên, route, quan hệ, giới hạn theo DB), cảnh báo cho người dùng |
+| Backend: bộ sinh code | 225 | Sinh đúng code từ schema (pipeline, template, workflow, snapshot) |
+| Backend: Studio API | 42 | Phân quyền, chặn request xấu, cấu hình, bảo vệ API |
+| E2E Studio | 65 | Gọi API Studio thật: đăng nhập, workspace, chia sẻ project, bảo mật |
+| UserApp: build | 4 | Frontend sinh ra cài được và build thành công |
+| UserApp: chạy thật | 68 | Sinh ZIP, chạy bằng Docker trên Postgres và MySQL, kiểm tra đăng nhập, phân quyền, thêm sửa xóa, validate input |
+
+Tổng khoảng 935 test.
+
+### 5.2. Điểm được kiểm tra kỹ
+- **Bảo mật:** chuỗi độc hại, chỉ thấy bản ghi của mình (owner-only), lỗi 401/403/404, khóa tài khoản, dùng lại refresh token.
+- **Đầu ra ổn định:** cùng một schema luôn sinh ra cùng file (snapshot).
+- **Studio và UserApp chạy giống nhau:** runtime workflow của hai bên được so khớp từng byte.
+
+### 5.3. CI trên GitHub
+Chạy khi push lên `main` và với mỗi pull request:
+- **Build, lint, test:** build schema, test schema, lint và test và build frontend, build và test backend.
+- **Deploy Render:** chỉ khi push lên `main` và bước trên xanh; gọi Deploy Hook cho backend và frontend.
+
+CI chưa chạy: E2E Studio, build UserApp, UserApp chạy thật với Docker và lint backend. Các phần này chạy tay trước khi nộp.
 
 ---
 
@@ -206,4 +230,3 @@ Chạy: `pnpm test` (unit/snapshot), `pnpm --filter backend test:e2e`, `test:tem
 
 ## Tài liệu tham khảo
 - NestJS, Prisma, Handlebars, React Flow, dnd-kit, Zustand, Zod, Docker Compose: tài liệu chính thức của từng dự án.
-- `docs/process/*`: nhật ký tiến độ theo tuần của nhóm.

@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Kho đăng ký component của Studio: register, get, list, lấy prop mặc định.
+
 import type { ComponentNode } from '@codeflow/schema'
 import type { ComponentDef } from './types'
 

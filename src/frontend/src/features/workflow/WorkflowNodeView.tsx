@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Cách vẽ một node trên sơ đồ workflow (icon, tóm tắt, điểm nối, lỗi).
+
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { getNode } from '../../core/registry'
 import { NodeIcon } from './NodeIcon'

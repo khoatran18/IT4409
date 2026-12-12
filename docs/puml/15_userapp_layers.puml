@@ -1,0 +1,30 @@
+@startuml 15_userapp_layers
+!include _style.iuml
+title UserApp Backend: Middleware và 3 tầng
+
+rectangle "Request" as REQ #FFFFFF
+
+package "Middleware" #FFF8E1 {
+  rectangle "1. Bảo mật và Log\n<size:11>Header bảo mật, CORS nếu bật, log kèm mã yêu cầu</size>" as M1
+  rectangle "2. Giới hạn request\n<size:11>Chống spam, khóa đăng nhập khi sai nhiều lần</size>" as M2
+  rectangle "3. Xác thực và Phân quyền\n<size:11>Kiểm tra JWT, role có quyền Thêm, Xem, Sửa, Xóa</size>" as M3
+  rectangle "4. Kiểm tra dữ liệu\n<size:11>Zod kiểm tra kiểu, bắt buộc, độ dài</size>" as M4
+}
+
+package "3 tầng" #E8F5E9 {
+  rectangle "Controller\n<size:11>Nhận HTTP, trả JSON</size>" as L1
+  rectangle "Service\n<size:11>Nghiệp vụ: ownerOnly, kiểm tra ref, chạy hook</size>" as L2
+  rectangle "Prisma\n<size:11>Đọc ghi Postgres hoặc MySQL</size>" as L3
+}
+
+database "Postgres hoặc MySQL" as DB #FFF3E0
+
+REQ --> M1
+M1 --> M2
+M2 --> M3
+M3 --> M4
+M4 --> L1
+L1 --> L2
+L2 --> L3
+L3 --> DB
+@enduml

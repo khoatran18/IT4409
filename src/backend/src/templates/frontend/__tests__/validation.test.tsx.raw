@@ -1,0 +1,425 @@
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import { api, getRefreshToken, getToken, isListQueryAllowed, onUnauthorized } from './src/api/client'
+import { customerApi } from './src/api/customer.api'
+import { parseApiError } from './src/api/errors'
+import { orderApi } from './src/api/order.api'
+import { AuthProvider } from './src/auth/AuthContext'
+import ChangePasswordPage from './src/auth/ChangePasswordPage'
+import LoginPage from './src/auth/LoginPage'
+import RegisterPage from './src/auth/RegisterPage'
+import { userActionBlock } from './src/auth/userActions'
+import UsersPage from './src/auth/UsersPage'
+import Button from './src/components/Button'
+import Chart from './src/components/Chart'
+import Checkbox from './src/components/Checkbox'
+import Form from './src/components/Form'
+import Input from './src/components/Input'
+import Select from './src/components/Select'
+import Stat from './src/components/Stat'
+import Table from './src/components/Table'
+import { isValidDate, mapFieldErrors, validateField, type FieldMeta } from './src/lib/fields'
+import { buildFilter } from './src/lib/filters'
+import { lastPage, validateConfirmation, validateEmail, validatePassword, validateRole, validateSearch } from './src/lib/validation'
+import OrderForm from './src/pages/order/FormPage'
+import { PageStateProvider } from './src/runtime/PageState'
+import { orderFields } from './src/types/order'
+
+const uuid = '36fadba9-e3e1-42b8-a123-a65e85f4f675'
+const actor = { id: uuid, role: 'admin', email: 'admin@example.com', active: true }
+const field = (type: FieldMeta['type'], required = true): FieldMeta => ({
+  name: type, type, required, unique: false, options: ['Đã duyệt', '✨'],
+})
+const responseError = (status: number, body: object) => ({ isAxiosError: true, response: { status, data: body } })
+
+describe('Quy tắc nhập liệu', () => {
+  it('Chấp nhận tiếng Việt, emoji và đúng 255 ký tự, báo trống hoặc quá dài', () => {
+    expect(validateField(field('string'), 'Tên Việt 😊')).toBe('')
+    expect(validateField(field('string'), '   ')).toBe('Bắt buộc nhập')
+    expect(validateField(field('string', false), '   ')).toBe('')
+    expect(validateField(field('string'), 'a'.repeat(255))).toBe('')
+    expect(validateField(field('string'), 'a'.repeat(256))).toContain('255')
+    expect(validateField(field('string'), ' '.repeat(255) + 'a')).toContain('255')
+  })
+
+  it('Giữ xuống dòng trong văn bản dài, từ chối NUL, ký tự điều khiển và vượt 65535', () => {
+    expect(validateField(field('text'), 'Tiếng Việt\nDòng hai\t😊')).toBe('')
+    expect(validateField(field('text'), 'a'.repeat(65535))).toBe('')
+    expect(validateField(field('text'), 'a'.repeat(65536))).toContain('65535')
+    expect(validateField(field('text'), 'a\0')).toContain('ký tự')
+    expect(validateField(field('string', false), '\t')).toContain('ký tự')
+    expect(validateField(field('text'), '\uD800')).toContain('ký tự')
+  })
+
+  it('Phân biệt số hữu hạn, số nhập dở và ô tùy chọn để trống', () => {
+    const number = field('number', false)
+    for (const value of ['0', '-1.5', '1e3', '']) expect(validateField(number, value)).toBe('')
+    for (const value of ['abc', '1e', '1e309', '0x10', 'NaN']) expect(validateField(number, value)).toBe('Phải là số')
+    expect(validateField(field('number'), '')).toBe('Bắt buộc nhập')
+  })
+
+  it('Kiểm tra ngày nhuận, ngày thực và giới hạn năm', () => {
+    for (const value of ['2024-02-29', '1000-01-01', '9999-12-31']) expect(isValidDate(value)).toBe(true)
+    for (const value of ['2026-02-31', '2026-02-29', '0999-12-31', '10000-01-01', '2024-01-01\n']) expect(isValidDate(value)).toBe(false)
+    expect(validateField(field('date'), '')).toBe('Bắt buộc nhập')
+  })
+
+  it('Kiểm tra lựa chọn, mã bản ghi và giá trị bật/tắt', () => {
+    expect(validateField(field('enum'), '✨')).toBe('')
+    expect(validateField(field('enum'), ' Đã duyệt ')).toBe('Giá trị không hợp lệ')
+    expect(validateField(field('enum'), '')).toBe('Bắt buộc chọn')
+    expect(validateField(field('ref'), uuid)).toBe('')
+    expect(validateField(field('ref'), '')).toBe('Bắt buộc chọn')
+    expect(validateField(field('ref'), 'abc')).toBe('Bản ghi không hợp lệ')
+    expect(validateField(field('boolean'), false)).toBe('')
+    expect(validateField(field('boolean'), 'false')).toBe('Chọn có hoặc không')
+  })
+
+  it('Kiểm tra định dạng và giới hạn 254 ký tự của email', () => {
+    expect(validateEmail('admin@example.com')).toBe('')
+    expect(validateEmail('a@b.' + 'c'.repeat(250))).toBe('')
+    expect(validateEmail('a@b.' + 'c'.repeat(251))).toContain('254')
+    for (const value of ['abc', 'A..B@example.com', 'a@b', 'a\0@b.com', '']) expect(validateEmail(value)).not.toBe('')
+  })
+
+  it('Đếm byte mật khẩu, kiểm tra xác nhận và vai trò', () => {
+    for (const value of ['12345678', '😊😊', '😊'.repeat(18)]) expect(validatePassword(value)).toBe('')
+    for (const value of ['1234567', '😊a', '😊'.repeat(18) + 'a', 'dai\0roi!']) expect(validatePassword(value)).not.toBe('')
+    expect(validateConfirmation('😊😊', '😊😊')).toBe('')
+    expect(validateConfirmation('', '😊😊')).toContain('Nhập lại')
+    expect(validateConfirmation('abc', '😊😊')).toContain('không khớp')
+    expect(validateRole('user', ['admin', 'user'])).toBe('')
+    expect(validateRole('owner', ['admin', 'user'])).toBe('Vai trò không hợp lệ')
+  })
+
+  it('Kiểm tra tìm kiếm, phân trang và cả hai đầu khoảng lọc', () => {
+    expect(validateSearch('học sinh 😊')).toBe('')
+    expect(validateSearch('a'.repeat(255))).toBe('')
+    expect(validateSearch('a'.repeat(256))).toContain('255')
+    expect(validateSearch('tìm\0')).toContain('ký tự')
+    expect(lastPage(0, 10)).toBe(1)
+    expect(lastPage(200, 10)).toBe(20)
+    expect(lastPage(200000, 10)).toBe(10000)
+    const fields = [field('number'), field('date'), field('boolean'), field('enum'), field('ref'), field('string')]
+    expect(buildFilter(fields, {
+      number: { from: '-1', to: '1e2' }, date: { from: '2024-02-29' }, enum: '✨',
+      boolean: 'false', ref: uuid, string: ' Việt ',
+    })).toEqual({ filter: {
+      number: { gte: '-1', lte: '1e2' }, date: { gte: '2024-02-29' }, boolean: 'false',
+      enum: '✨', ref: uuid, string: 'Việt',
+    }, errors: {} })
+    expect(Object.keys(buildFilter(fields, {
+      number: { from: '3', to: '2' }, date: { from: '2026-02-31' }, boolean: 'yes',
+      enum: 'khác', ref: 'abc', string: 'abc\0',
+    }).errors)).toEqual(fields.map((item) => item.name))
+    expect(buildFilter(fields, { date: { from: '2024-03-01', to: '2024-02-29' } }).errors.date).toContain('nhỏ hơn')
+    expect(buildFilter(fields, { number: { from: '1e' } }).errors.number).toBe('Phải là số')
+  })
+
+  it('Giới hạn độ dài truy vấn đã mã hóa và số tham số lọc', () => {
+    expect(isListQueryAllowed({ q: 'Tìm 😊', filter: { total: { gte: '1' } } })).toBe(true)
+    expect(isListQueryAllowed({ filter: { note: '😊'.repeat(700) } })).toBe(false)
+    const params = Object.fromEntries(Array.from({ length: 101 }, (_, index) => ['cot' + index, 'x']))
+    expect(isListQueryAllowed(params)).toBe(false)
+    delete params.cot100
+    expect(isListQueryAllowed(params)).toBe(true)
+  })
+
+  it('Đưa lỗi 422/409 về đúng ô và dùng thông báo tiếng Việt khi nội dung sai dạng', () => {
+    for (const status of [422, 409]) {
+      const info = parseApiError(responseError(status, {
+        error: { message: 'Dữ liệu không hợp lệ', details: [
+          { path: 'customerId', message: 'Khách hàng không tồn tại' },
+          { path: 'code', message: 'Invalid input: expected string' },
+          { path: 'total', message: 10 }, null,
+        ] },
+      }))
+      expect(info.message).toBe('Dữ liệu không hợp lệ')
+      expect(mapFieldErrors(orderFields, info.fields)).toEqual({ customer: 'Khách hàng không tồn tại', code: 'Giá trị không hợp lệ' })
+    }
+    expect(parseApiError(responseError(409, { error: { details: 'invalid' } })).fields).toEqual({})
+    expect(parseApiError(responseError(500, { error: { message: 'Nội dung kỹ thuật' } })).message).toContain('Máy chủ gặp lỗi')
+    expect(parseApiError({ isAxiosError: true, code: 'ECONNABORTED' }).message).toContain('Hãy thử lại')
+    expect(parseApiError(new Error('private payload')).message).not.toContain('private')
+  })
+
+  it('Chặn tự thao tác và thao tác làm mất quản trị viên cuối', () => {
+    expect(userActionBlock(actor, actor, false)).toContain('ít nhất')
+    expect(userActionBlock(actor, actor, true)).toContain('tài khoản của bạn')
+    const target = { ...actor, id: 'another' }
+    expect(userActionBlock(actor, target, true)).toBe('')
+    expect(userActionBlock(actor, target, false)).toContain('ít nhất')
+    expect(userActionBlock({ ...actor, role: 'user' }, { ...target, active: false }, false)).toContain('không có quyền')
+  })
+})
+
+describe('Phản hồi trực tiếp trên ứng dụng sinh ra', () => {
+  let container: HTMLDivElement
+  let root: Root
+  const emptyList = { data: [], meta: { page: 1, pageSize: 10, total: 0 } }
+
+  beforeEach(() => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+  })
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  async function mount(node: ReactNode) {
+    await act(async () => root.render(
+      <MemoryRouter><AuthProvider><PageStateProvider>{node}</PageStateProvider></AuthProvider></MemoryRouter>,
+    ))
+  }
+
+  function get<T extends Element>(selector: string): T {
+    const element = container.querySelector<T>(selector)
+    if (!element) throw new Error(`Không tìm thấy: ${selector}`)
+    return element
+  }
+
+  async function enter(selector: string, value: string) {
+    const input = get<HTMLInputElement | HTMLSelectElement>(selector)
+    const proto = Object.getPrototypeOf(input)
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+    })
+  }
+
+  function fieldError(selector: string): string {
+    const input = get(selector)
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    return document.getElementById(input.getAttribute('aria-describedby')!)?.textContent ?? ''
+  }
+
+  const submit = () => get<HTMLButtonElement>('[type="submit"]')
+  async function forceSubmit() {
+    await act(async () => get('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  }
+
+  for (const [label, component] of [['trang CRUD', <OrderForm />], ['biểu mẫu kéo thả', <Form props={{ entity: 'Order' }} />]] as const) {
+    it(`${label}: báo lỗi khi đổi, rời ô và nhận lỗi trùng từ máy chủ`, async () => {
+      vi.spyOn(customerApi, 'list').mockResolvedValue({ ...emptyList, data: [{ id: uuid, name: 'Khách Việt 😊' }] })
+      const create = vi.spyOn(orderApi, 'create').mockRejectedValue(responseError(409, {
+        error: { message: 'Dữ liệu bị trùng', details: [{ path: 'code', message: 'Mã đã tồn tại' }] },
+      }))
+      await mount(component)
+      expect(submit().disabled).toBe(true)
+      await act(async () => get('[name="code"]').dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+      expect(fieldError('[name="code"]')).toBe('Bắt buộc nhập')
+      await enter('[name="code"]', '   ')
+      expect(fieldError('[name="code"]')).toBe('Bắt buộc nhập')
+      await enter('[name="code"]', 'Đơn hàng 😊')
+      await enter('[name="customer"]', uuid)
+      for (const value of ['1e', 'abc']) {
+        await enter('[name="total"]', value)
+        expect(fieldError('[name="total"]')).toBe('Phải là số')
+        expect(submit().disabled).toBe(true)
+        await forceSubmit()
+      }
+      expect(create).not.toHaveBeenCalled()
+      await enter('[name="total"]', '12.5')
+      expect(submit().disabled).toBe(false)
+      await forceSubmit()
+      expect(create).toHaveBeenCalledWith({ code: 'Đơn hàng 😊', customerId: uuid, total: 12.5, status: 'new' })
+      expect(fieldError('[name="code"]')).toBe('Mã đã tồn tại')
+      expect(submit().disabled).toBe(true)
+      await enter('[name="code"]', 'Mã khác')
+      expect(submit().disabled).toBe(false)
+    })
+  }
+
+  it('Đăng nhập báo lỗi email và mật khẩu; chỉ gửi thông tin trong thân yêu cầu', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValue({ isAxiosError: true, code: 'ECONNABORTED' })
+    await mount(<LoginPage />)
+    expect(submit().disabled).toBe(true)
+    await enter('[name="email"]', 'abc')
+    expect(fieldError('[name="email"]')).toContain('định dạng')
+    await enter('[name="email"]', 'a@b.com')
+    await enter('[name="password"]', 'ngắn')
+    expect(fieldError('[name="password"]')).toContain('8')
+    expect(get('[name="password"]').getAttribute('autocomplete')).toBe('current-password')
+    await enter('[name="password"]', '😊😊')
+    expect(submit().disabled).toBe(false)
+    await forceSubmit()
+    expect(post).toHaveBeenCalledWith('/auth/login', { email: 'a@b.com', password: '😊😊' })
+    expect(container.textContent).toContain('Hãy thử lại')
+  })
+
+  for (const [label, component, fields] of [
+    ['Đăng ký', <RegisterPage />, { email: 'a@b.vn', password: '😊😊' }],
+    ['Đổi mật khẩu', <ChangePasswordPage />, { currentPassword: '12345678', newPassword: '😊😊' }],
+  ] as const) {
+    it(`${label}: nhập lại mật khẩu phải khớp trước khi gửi`, async () => {
+      await mount(component)
+      for (const [name, value] of Object.entries(fields)) await enter(`[name="${name}"]`, value)
+      await enter('[name="confirm"]', 'khác')
+      expect(fieldError('[name="confirm"]')).toContain('không khớp')
+      expect(submit().disabled).toBe(true)
+      expect(get('[name="confirm"]').getAttribute('autocomplete')).toBe('new-password')
+      await enter('[name="confirm"]', '😊😊')
+      expect(submit().disabled).toBe(false)
+    })
+  }
+
+  it('Trang người dùng báo lỗi trùng email, khóa cần xác nhận và hiện lỗi cạnh dòng', async () => {
+    const target = { id: 'd0c2d8ab-5e00-4fd5-bad2-8604274595fd', role: 'user', email: 'user@example.com', active: true }
+    localStorage.setItem('accessToken', 'test-token')
+    vi.spyOn(api, 'get').mockImplementation(async (path) => path === '/auth/me'
+      ? { data: { data: actor } } : { data: { ...emptyList, data: [actor, target] } })
+    vi.spyOn(api, 'post').mockRejectedValue(responseError(409, {
+      error: { message: 'Email trùng', details: [{ path: 'email', message: 'Email đã tồn tại' }] },
+    }))
+    const put = vi.spyOn(api, 'put').mockRejectedValue(responseError(403, { error: { message: 'Tài khoản vừa thay đổi' } }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    await mount(<UsersPage />)
+    expect(get<HTMLSelectElement>('[aria-label="Vai trò của admin@example.com"]').disabled).toBe(true)
+    expect(container.textContent).toContain('ít nhất một quản trị viên')
+    await enter('[name="email"]', 'a@b.vn')
+    await enter('[name="password"]', '12345678')
+    await forceSubmit()
+    expect(fieldError('[name="email"]')).toBe('Email đã tồn tại')
+    const button = [...container.querySelectorAll('button')].find((item) => item.textContent?.includes(target.email))!
+    await act(async () => button.click())
+    expect(put).not.toHaveBeenCalled()
+    await act(async () => button.click())
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(put).toHaveBeenCalledWith(`/users/${target.id}/status`, { active: false })
+    expect(button.closest('td')?.textContent).toContain('Tài khoản vừa thay đổi')
+  })
+
+  it('Bộ lọc sai không tải dữ liệu, bộ lọc sửa đúng gửi khoảng hợp lệ', async () => {
+    const list = vi.spyOn(orderApi, 'list').mockResolvedValue(emptyList)
+    await mount(<Table props={{ entity: 'Order', columns: ['code'], filterFields: ['total', 'createdAt'] }} />)
+    expect(list).toHaveBeenCalledTimes(1)
+    await enter('[aria-label="total từ"]', '1e')
+    expect(fieldError('[aria-label="total từ"]')).toBe('Phải là số')
+    await enter('[aria-label="createdAt từ"]', '2026-02-31')
+    expect(fieldError('[aria-label="createdAt từ"]')).toBe('Ngày không hợp lệ')
+    await enter('[aria-label="total từ"]', '5')
+    await enter('[aria-label="total đến"]', '4')
+    expect(fieldError('[aria-label="total đến"]')).toContain('nhỏ hơn')
+    expect(list).toHaveBeenCalledTimes(1)
+    await enter('[aria-label="total đến"]', '7')
+    await enter('[aria-label="createdAt từ"]', '2024-02-29')
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+      filter: { total: { gte: '5', lte: '7' }, createdAt: { gte: '2024-02-29' } },
+    }))
+    await enter('[aria-label="Tìm kiếm"]', 'tìm\0')
+    expect(submit().disabled).toBe(true)
+    await forceSubmit()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('Nút workflow bị vô hiệu khi ô số đang sai và dùng lại được sau khi sửa', async () => {
+    await mount(<><Input props={{ type: 'number', label: 'Số lượng' }} /><Button props={{ text: 'Gửi' }} /></>)
+    await enter('input', '1e')
+    expect(fieldError('input')).toBe('Phải là số')
+    expect(get<HTMLButtonElement>('button').disabled).toBe(true)
+    await enter('input', '1e2')
+    expect(get<HTMLButtonElement>('button').disabled).toBe(false)
+  })
+
+  it('Cấu hình hỏng của các thành phần có chỗ báo lỗi và không gọi API', async () => {
+    const list = vi.spyOn(orderApi, 'list')
+    const stats = vi.spyOn(orderApi, 'stats')
+    const statsBy = vi.spyOn(orderApi, 'statsBy')
+    await mount(<>
+      <Input props={{ type: [] }} />
+      <Select props={{ options: [{ bad: true }] }} />
+      <Checkbox props={{ label: 7 }} />
+      <Button props={{ disabled: 'true' }} />
+      <Form props={{ entity: '__proto__' }} />
+      <Stat props={{ entity: 'Order', metric: 'sum', field: 'code' }} />
+      <Chart props={{ entity: 'Order', groupBy: 'total' }} />
+      <Table props={{ entity: 'Order', columns: ['code'], pageSize: Infinity }} />
+    </>)
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(8)
+    expect(list).not.toHaveBeenCalled()
+    expect(stats).not.toHaveBeenCalled()
+    expect(statsBy).not.toHaveBeenCalled()
+  })
+})
+
+describe('Làm mới phiên đăng nhập', () => {
+  const ok = (config: InternalAxiosRequestConfig, data: unknown) => ({ data, status: 200, statusText: 'OK', headers: {}, config })
+  const unauthorized = (config: InternalAxiosRequestConfig) =>
+    new AxiosError('401', 'ERR_BAD_REQUEST', config, null, { data: {}, status: 401, statusText: 'Unauthorized', headers: {}, config })
+  const apiAdapter = api.defaults.adapter
+  const axiosAdapter = axios.defaults.adapter
+
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('accessToken', 'old')
+    localStorage.setItem('refreshToken', 'r1')
+  })
+  afterEach(() => {
+    api.defaults.adapter = apiAdapter
+    axios.defaults.adapter = axiosAdapter
+    onUnauthorized(() => {})
+  })
+
+  it('401 thì làm mới đúng một lần dù nhiều request cùng hết hạn, rồi thử lại bằng token mới', async () => {
+    let refreshCalls = 0
+    const seen: string[] = []
+    api.defaults.adapter = async (config) => {
+      seen.push(String(config.headers.Authorization))
+      if (config.headers.Authorization === 'Bearer old') throw unauthorized(config)
+      return ok(config, { data: 'đã vào' })
+    }
+    axios.defaults.adapter = async (config) => {
+      refreshCalls += 1
+      expect(JSON.parse(String(config.data))).toEqual({ refreshToken: 'r1' })
+      return ok(config, { data: { accessToken: 'new', refreshToken: 'r2' } })
+    }
+    const [a, b] = await Promise.all([api.get('/customers'), api.get('/orders')])
+    expect(a.data.data).toBe('đã vào')
+    expect(b.data.data).toBe('đã vào')
+    expect(refreshCalls).toBe(1)
+    expect(seen.filter((header) => header === 'Bearer new')).toHaveLength(2)
+    expect(getToken()).toBe('new')
+    expect(getRefreshToken()).toBe('r2')
+  })
+
+  it('làm mới thất bại thì xóa phiên và báo đăng xuất', async () => {
+    const onOut = vi.fn()
+    onUnauthorized(onOut)
+    api.defaults.adapter = async (config) => { throw unauthorized(config) }
+    axios.defaults.adapter = async (config) => { throw unauthorized(config) }
+    await expect(api.get('/customers')).rejects.toBeTruthy()
+    expect(getToken()).toBeNull()
+    expect(getRefreshToken()).toBeNull()
+    expect(onOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('đăng nhập sai (401) không bị coi là hết hạn phiên: không làm mới, không đăng xuất', async () => {
+    const onOut = vi.fn()
+    onUnauthorized(onOut)
+    let refreshCalls = 0
+    api.defaults.adapter = async (config) => { throw unauthorized(config) }
+    axios.defaults.adapter = async (config) => { refreshCalls += 1; return ok(config, {}) }
+    await expect(api.post('/auth/login', { email: 'a@b.co', password: 'x' })).rejects.toBeTruthy()
+    expect(refreshCalls).toBe(0)
+    expect(onOut).not.toHaveBeenCalled()
+    expect(getToken()).toBe('old')
+  })
+
+  it('không có refresh token thì đăng xuất ngay thay vì thử làm mới', async () => {
+    localStorage.removeItem('refreshToken')
+    const onOut = vi.fn()
+    onUnauthorized(onOut)
+    api.defaults.adapter = async (config) => { throw unauthorized(config) }
+    await expect(api.get('/customers')).rejects.toBeTruthy()
+    expect(onOut).toHaveBeenCalledTimes(1)
+    expect(getToken()).toBeNull()
+  })
+})

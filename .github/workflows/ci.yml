@@ -48,3 +48,23 @@ jobs:
 
       - name: Test backend (unit + snapshot)
         run: pnpm --filter backend test
+
+  # Render không nhận webhook (service tạo bằng URL repo public), nên gọi Deploy Hook sau khi CI xanh trên main.
+  # Thiếu secret thì bước tự bỏ qua, không làm CI đỏ.
+  deploy:
+    name: Trigger Render deploy
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RENDER_BACKEND_HOOK: ${{ secrets.RENDER_BACKEND_HOOK }}
+      RENDER_FRONTEND_HOOK: ${{ secrets.RENDER_FRONTEND_HOOK }}
+    steps:
+      - name: Deploy backend
+        if: env.RENDER_BACKEND_HOOK != ''
+        run: curl -fsS -X POST "$RENDER_BACKEND_HOOK"
+
+      - name: Deploy frontend
+        if: env.RENDER_FRONTEND_HOOK != ''
+        run: curl -fsS -X POST "$RENDER_FRONTEND_HOOK"

@@ -1,10 +1,19 @@
+// [CodeFlow · frontend Studio]
+// Bảng Trang: danh sách trang, thêm, xóa, xếp thứ tự, tạo trang từ entity, cài đặt tên, route,
+// onLoad, role được xem.
+
 import { useState } from 'react'
+import { useProjectFieldErrors } from '../../projects/field-errors'
+import { ValidatedText } from '../../../shared/ui/ValidatedText'
 import {
   addPage,
   addWorkflow,
   createPageFromEntity,
   findComponent,
   movePage,
+  pageTitleError,
+  entityRouteWarning,
+  validateRoute,
   removePage,
   renamePage,
   setPageEvent,
@@ -27,22 +36,15 @@ interface TextFieldProps {
   label: string
   value: string
   onCommit: (value: string) => void
+  validate: (value: string) => string | undefined
+  error?: string
 }
 
-/** Ô nhập chỉ ghi vào schema khi rời ô hoặc nhấn Enter, để route đang gõ dở không bị validate từng ký tự. */
-function CommitField({ id, label, value, onCommit }: TextFieldProps) {
-  const [draft, setDraft] = useState(value)
+function CommitField({ id, label, value, onCommit, validate, error }: TextFieldProps) {
   return (
     <div className="prop">
       <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type="text"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft !== value && onCommit(draft)}
-        onKeyDown={(e) => e.key === 'Enter' && onCommit(draft)}
-      />
+      <ValidatedText id={id} value={value} onValid={onCommit} validate={validate} error={error} commitOnBlur />
     </div>
   )
 }
@@ -53,11 +55,13 @@ function applyProject(project: PageResult['project']) {
 }
 
 export function PagesPanel({ pageId, onSelect, onOpenWorkflow }: PagesPanelProps) {
+  const serverError = useProjectFieldErrors()
   const project = useSchemaStore((s) => s.project)
   const [notice, setNotice] = useState<{ text: string; error: boolean }>()
   const [entityName, setEntityName] = useState('')
   const [kind, setKind] = useState<PageKind>('list')
   const page = project.pages.find((p) => p.id === pageId) ?? project.pages[0]
+  const path = `pages[${project.pages.findIndex((item) => item === page)}]`
   const entity = entityName || project.entities[0]?.name || ''
 
   function apply(result: PageResult, select = false) {
@@ -83,7 +87,7 @@ export function PagesPanel({ pageId, onSelect, onOpenWorkflow }: PagesPanelProps
       <ul className="page-list">
         {project.pages.map((p, i) => (
           <li key={p.id} className={p.id === page?.id ? 'page-item page-current' : 'page-item'}>
-            <button type="button" className="page-name" onClick={() => onSelect(p.id)}>
+            <button type="button" className="page-name" title={`${p.title} ${p.route}`} onClick={() => onSelect(p.id)}>
               {p.title} <span className="hint">{p.route}</span>
             </button>
             <button type="button" aria-label={`Đưa ${p.title} lên`} disabled={i === 0} onClick={() => applyProject(movePage(project, p.id, 'up'))}>
@@ -134,6 +138,8 @@ export function PagesPanel({ pageId, onSelect, onOpenWorkflow }: PagesPanelProps
             id="page-title"
             label="Tên trang"
             value={page.title}
+            validate={pageTitleError}
+            error={serverError(`${path}.title`)}
             onCommit={(v) => apply(renamePage(project, page.id, v))}
           />
           <CommitField
@@ -141,8 +147,15 @@ export function PagesPanel({ pageId, onSelect, onOpenWorkflow }: PagesPanelProps
             id="page-route"
             label="Route"
             value={page.route}
+            validate={(v) => validateRoute(project, v, page.id) ?? undefined}
+            error={serverError(`${path}.route`)}
             onCommit={(v) => apply(setRoute(project, page.id, v))}
           />
+          {entityRouteWarning(project, page.route) && (
+            <p className="hint" role="status">
+              ⚠ {entityRouteWarning(project, page.route)}
+            </p>
+          )}
           <div className="prop">
             <label htmlFor="page-onload">Workflow khi mở trang (onLoad)</label>
             <select

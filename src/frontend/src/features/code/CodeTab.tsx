@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Tab Xem code: xem trước từng file sẽ sinh ra trước khi tải zip.
+
 import { useEffect, useState } from 'react'
 import { getApiError, type ApiErrorBody } from '../../shared/api'
 import { Alert } from '../../shared/ui/Alert'

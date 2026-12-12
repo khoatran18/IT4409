@@ -1,3 +1,6 @@
+# [UserApp · frontend · mã do CodeFlow sinh ra]
+# Dockerfile của frontend: build bằng Vite trong node:22-alpine, phục vụ file tĩnh bằng nginx.
+
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./

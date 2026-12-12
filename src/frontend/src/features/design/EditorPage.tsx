@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Tab Design: ghép Thiết kế (Palette, Canvas, Thuộc tính, Trang), Workflow và Xem trước, có kéo
+// thả.
+
 import {
   DndContext,
   DragOverlay,

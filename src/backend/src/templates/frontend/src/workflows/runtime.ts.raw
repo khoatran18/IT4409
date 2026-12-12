@@ -1,3 +1,8 @@
+// [CẢ HAI: CodeFlow (Studio) và UserApp (zip)]
+// Runtime dùng chung của workflow: nội suy {{...}}, điều kiện, biến, danh sách lặp. Studio dùng để
+// chạy Xem trước; bộ sinh code chép NGUYÊN VĂN file này vào app sinh ra (workflows/runtime.ts), nên
+// hai nơi chạy giống hệt nhau. Sửa ở đây thì bản .raw trong templates phải sửa theo (có test canh).
+
 /**
  * Runtime dùng chung của workflow: nội suy `{{...}}`, điều kiện, biến, danh sách lặp.
  *

@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Trang đăng nhập Studio.
+
 import { useAuthStore } from '../store'
 import { AuthForm } from './AuthForm'
 

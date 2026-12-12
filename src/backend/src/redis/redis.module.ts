@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio]
+// Cung cấp kết nối Redis (ioredis) cho Studio; dùng cho giới hạn số request.
+
 import {
   Global,
   Inject,

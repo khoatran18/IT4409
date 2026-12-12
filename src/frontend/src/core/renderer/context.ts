@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Ngữ cảnh preview: project, role đang xem, kho giá trị của trang và hàm chạy workflow, hiện thông
+// báo; component trong preview đọc qua usePreview.
+
 import type { ComponentNode, ProjectSchema } from '@codeflow/schema'
 import { createContext, useContext } from 'react'
 import type { MessageKind } from './run-workflow'

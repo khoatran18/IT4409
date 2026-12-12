@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Khung Xem trước: vẽ trang từ Project Schema bằng dữ liệu mẫu và chạy workflow thật ngay trong
+// trình duyệt.
+
 import type { ComponentNode, ProjectSchema } from '@codeflow/schema'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { themeCssVars, themeOf } from '../schema-store/theme-operations'

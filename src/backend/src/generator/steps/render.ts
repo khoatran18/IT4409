@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Bước 4: duyệt thư mục templates và render bằng Handlebars; __entity__ lặp theo entity, __page__
+// lặp theo trang; .raw chép nguyên văn.
+
 import type { FieldContext } from '@codeflow/schema';
 import Handlebars from 'handlebars';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -6,6 +10,12 @@ import { dbProfiles } from '../db-profiles';
 import { helpers, prismaField } from '../helpers';
 import type { GeneratedFile } from '../types';
 import type { RenderContext } from './build-context';
+
+// Handlebars chỉ escape & < > " ' ` =; trong JSX `{` mở một biểu thức nên cũng phải thành entity.
+// Utils dùng chung cho mọi instance của Handlebars, nên vá đúng một lần khi nạp module.
+const baseEscape = Handlebars.Utils.escapeExpression;
+Handlebars.Utils.escapeExpression = (value: string) =>
+  baseEscape(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
 
 export const TEMPLATES_DIR = join(__dirname, '..', '..', 'templates');
 
@@ -62,10 +72,9 @@ export function render(
     const source = readFileSync(join(templatesDir, templatePath), 'utf8');
     const isTemplate = templatePath.endsWith('.hbs');
     const target = outputPath(templatePath);
+    const escaped = ESCAPED_EXTENSIONS.has(extname(target));
     const compiled = isTemplate
-      ? hbs.compile(source, {
-          noEscape: !ESCAPED_EXTENSIONS.has(extname(target)),
-        })
+      ? hbs.compile(source, { noEscape: !escaped })
       : undefined;
 
     const emit = (path: string, data: Record<string, unknown>) => {

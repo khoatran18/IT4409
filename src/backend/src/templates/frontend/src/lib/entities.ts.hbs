@@ -1,3 +1,7 @@
+// [UserApp · frontend · mã do CodeFlow sinh ra]
+// Bản đồ metadata các entity (field, kiểu, nhãn, ref) và hàm gọi API theo tên entity, cho
+// component và workflow dùng.
+
 import type { GroupStat, GroupStatsParams, ListParams, ListResult, StatsParams } from '../api/types'
 {{#each entities}}
 import { {{this.camel}}Api } from '../api/{{this.kebab}}.api'
@@ -40,5 +44,5 @@ export const entities: Record<string, EntityInfo> = {
 }
 
 export function findEntity(name: string): EntityInfo | undefined {
-  return entities[name]
+  return Object.hasOwn(entities, name) ? entities[name] : undefined
 }

@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Phần Hook phía server của tab Data: chọn workflow chạy sau khi tạo, sửa, xóa bản ghi của entity.
+
 import { ENTITY_HOOKS, type Entity } from '@codeflow/schema'
 import { Server } from 'lucide-react'
 import { addWorkflow, setEntityHook, updateProject, usedByUi, useSchemaStore, type EntityHook } from '../../core/schema-store'

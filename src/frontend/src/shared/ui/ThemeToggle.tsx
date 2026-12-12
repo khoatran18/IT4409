@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Nút chuyển chế độ sáng và tối.
+
 import { Moon, Sun } from 'lucide-react'
 import { useTheme } from '../theme'
 import './ui.css'

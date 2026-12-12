@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Đăng ký các helper Handlebars dùng trong template.
+
 import { camelCase, kebabCase, pascalCase, plural } from './case';
 import {
   columnName,
@@ -43,6 +46,9 @@ export const helpers = {
   /** Nối danh sách bằng dấu phẩy, ví dụ danh sách origin CORS */
   joinList: (list: unknown) => (Array.isArray(list) ? list.join(',') : ''),
   json,
+  /** Escape ký tự Markdown/HTML để tên project không biến thành markup trong README */
+  md: (value: unknown) =>
+    String(value ?? '').replace(/[\\`*_[\]()<>!|&~]/g, '\\$&'),
   dotenv,
   zodExpr,
   prismaDefault,

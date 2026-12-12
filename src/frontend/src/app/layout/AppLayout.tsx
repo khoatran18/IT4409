@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Khung giao diện Studio: thanh trên (Project, Workspace, Tài khoản, đăng xuất, chế độ tối).
+
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
 import { FolderKanban, Building2, LogOut, Users } from 'lucide-react'
 import { useAuthStore } from '../../features/auth'

@@ -1,79 +1,30 @@
 @startuml 03_backend_modules
 !include _style.iuml
-title Studio backend: module NestJS và lớp bảo vệ toàn cục
+title Studio Backend: Middleware và 3 tầng
 
-package "AppModule" {
-  package "Lớp toàn cục (APP_*)" #FFF8E1 {
-    class RequestLoggerMiddleware <<middleware>> {
-      gán X-Request-Id
-    }
-    class RateLimitGuard <<APP_GUARD>> {
-      Redis, fail-open
-    }
-    class JwtAuthGuard <<APP_GUARD>> {
-      bỏ qua route @Public
-    }
-    class RolesGuard <<APP_GUARD>> {
-      theo @Roles
-    }
-    class ResponseInterceptor <<APP_INTERCEPTOR>> {
-      bọc {data}
-    }
-    class AllExceptionsFilter <<APP_FILTER>> {
-      {error:{status,message,details}}
-    }
-  }
+rectangle "Request" as REQ #FFFFFF
 
-  package "Modules" {
-    class AuthModule {
-      POST /auth/register
-      POST /auth/login
-      POST /auth/refresh
-      POST /auth/logout
-      GET  /auth/me
-    }
-    class UsersModule {
-      GET  /users          (admin)
-      POST /users          (admin, mọi role)
-    }
-    class ProjectsModule {
-      GET/POST /projects
-      GET/PUT/DELETE /projects/:id
-    }
-    class GenerateModule {
-      POST /projects/:id/validate
-      GET  /projects/:id/code
-      POST /projects/:id/generate
-    }
-    class WorkspacesModule {
-      GET/POST /workspaces
-      GET/POST /workspaces/:id/members
-      DELETE   /workspaces/:id/members/:userId
-    }
-    class GrantsModule {
-      GET/POST   /projects/:id/grants
-      DELETE     /projects/:id/grants/:userId
-      GET        /projects/:id/audit
-    }
-    class AuditModule
-  }
-
-  class PrismaModule
-  class RedisModule
-  class ConfigModule
+package "Middleware" #FFF8E1 {
+  rectangle "1. Bảo mật và Log\n<size:11>Gắn header bảo mật, CORS, ghi log kèm mã yêu cầu</size>" as M1
+  rectangle "2. Kiểm tra dữ liệu\n<size:11>Chỉ nhận JSON hợp lệ, chặn field lạ</size>" as M2
+  rectangle "3. Giới hạn request\n<size:11>Dùng Redis đếm request để chống spam</size>" as M3
+  rectangle "4. Xác thực và Phân quyền\n<size:11>Kiểm tra JWT và role của người gọi</size>" as M4
 }
 
-class "project-access.ts\n(effectiveAccess, canGrant)" as POL <<pure policy>>
+package "3 tầng" #E8F5E9 {
+  rectangle "Controller\n<size:11>Nhận HTTP, gọi Service</size>" as L1
+  rectangle "Service\n<size:11>Xử lý nghiệp vụ, kiểm tra quyền, transaction</size>" as L2
+  rectangle "Prisma\n<size:11>Đọc ghi Postgres</size>" as L3
+}
 
-AuthModule --> UsersModule
-ProjectsModule --> PrismaModule
-GenerateModule --> ProjectsModule
-GrantsModule --> AuditModule
-GrantsModule ..> POL
-ProjectsModule ..> POL
-WorkspacesModule --> PrismaModule
-RateLimitGuard --> RedisModule
-RequestLoggerMiddleware -[hidden]-> RateLimitGuard
-RateLimitGuard -[hidden]-> JwtAuthGuard
-JwtAuthGuard -[hidden]-> RolesGuard
+database "Postgres" as DB #FFF3E0
+
+REQ --> M1
+M1 --> M2
+M2 --> M3
+M3 --> M4
+M4 --> L1
+L1 --> L2
+L2 --> L3
+L3 --> DB
 @enduml

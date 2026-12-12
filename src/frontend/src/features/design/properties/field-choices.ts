@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Tính danh sách field của entity để chọn trong ô thuộc tính (chỉ số, thêm cột hệ thống, theo
+// kiểu).
+
 import type { Entity } from '@codeflow/schema'
 import type { FieldKind } from '../../../core/registry'
 

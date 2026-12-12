@@ -1,3 +1,6 @@
+/* [UserApp · frontend · mã do CodeFlow sinh ra]
+   Giao diện chung của app: màu nhấn và độ bo góc lấy từ tab Giao diện, kiểu bảng, form, nút. */
+
 /* Giao diện chung của ứng dụng; component dùng style nội tuyến cho bố cục, phần còn lại ở đây. */
 :root {
   --accent: {{theme.accent}};
@@ -97,4 +100,42 @@ tbody tr:hover {
 
 [role='alert'] {
   color: var(--danger);
+}
+
+.form-fields {
+  display: grid;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.credential-field {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.credential-field__control {
+  position: relative;
+  display: block;
+}
+
+.credential-field__control input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.credential-field__toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }

@@ -1,0 +1,24 @@
+# Cấu hình dùng chung. Giá trị trong Secret chỉ dành cho chạy thử trên minikube:
+# khi triển khai thật, đổi JWT_SECRET (>= 32 ký tự) và POSTGRES_PASSWORD, đừng commit giá trị thật.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: codeflow-config
+  namespace: codeflow
+data:
+  POSTGRES_DB: codeflow_studio
+  POSTGRES_USER: codeflow
+  CORS_ORIGIN: http://localhost:8080
+  # true: nạp tài khoản dev (admin@codeflow.local / Admin@12345) và dự án mẫu mỗi lần backend khởi động.
+  # Đặt false nếu không muốn ghi đè schema của các project mẫu.
+  SEED_ON_START: "true"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: codeflow-secret
+  namespace: codeflow
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: codeflow
+  JWT_SECRET: local-dev-secret-change-me-at-least-32-chars

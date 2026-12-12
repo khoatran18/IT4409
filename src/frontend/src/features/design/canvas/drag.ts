@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Kiểu dữ liệu và hằng số của thao tác kéo thả trong canvas.
+
 import { createContext } from 'react'
 
 export const ROOT_DROP_ID = 'canvas-root'

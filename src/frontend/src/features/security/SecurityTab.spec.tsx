@@ -2,7 +2,7 @@
 import { createEmptyProject } from '@codeflow/schema'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { middlewareOf, useSchemaStore } from '../../core/schema-store'
-import { click, mount, setValue, unmountAll } from '../../shared/testing/dom'
+import { blur, click, mount, setValue, unmountAll } from '../../shared/testing/dom'
 import { SecurityTab } from './SecurityTab'
 
 const m = () => middlewareOf(useSchemaStore.getState().project)
@@ -32,14 +32,26 @@ describe('SecurityTab', () => {
     expect(root.querySelector('[aria-label="Giới hạn chung"]')).toBeNull()
   })
 
-  it('ô số chốt khi rời ô và được kẹp trong khoảng', async () => {
+  it.each([
+    ['Giới hạn chung', 'rateLimit', 'perMinute', 10, 100000, 100],
+    ['Giới hạn đăng nhập', 'rateLimit', 'loginPerMinute', 1, 1000, 10],
+    ['Số lần sai tối đa', 'loginLockout', 'maxAttempts', 3, 20, 5],
+    ['Thời gian khóa', 'loginLockout', 'lockMinutes', 1, 1440, 15],
+  ] as const)('kiểm tra số nguyên và hai đầu khoảng của %s', async (label, group, field, min, max, initial) => {
     const root = await mount(<SecurityTab />)
-    const input = byLabel<HTMLInputElement>(root, 'Giới hạn chung')
-    await setValue(input, '5')
-    expect(m().rateLimit.perMinute).toBe(100)
-    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
-    await Promise.resolve()
-    expect(m().rateLimit.perMinute).toBe(10)
+    const input = byLabel<HTMLInputElement>(root, label)
+    for (const invalid of [String(min - 1), String(max + 1), '3.5', 'êf']) {
+      await setValue(input, invalid)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      expect(m()[group]).toHaveProperty(field, initial)
+    }
+    await blur(input)
+    expect(input.value).toBe(String(initial))
+    for (const valid of [min, max]) {
+      await setValue(input, String(valid))
+      expect(input.getAttribute('aria-invalid')).toBe('false')
+      expect(m()[group]).toHaveProperty(field, valid)
+    }
   })
 
   it('CORS: bật thì cảnh báo thiếu origin, thêm origin hợp lệ, từ chối origin sai, xóa origin', async () => {
@@ -59,6 +71,24 @@ describe('SecurityTab', () => {
 
     await click(byLabel(root, 'Xóa https://app.example.com'))
     expect(m().cors.origins).toEqual([])
+  })
+
+  it('CORS từ chối cổng sai và khóa thêm khi đủ 10 địa chỉ', async () => {
+    const root = await mount(<SecurityTab />)
+    await click(byLabel(root, 'CORS'))
+    const input = byLabel<HTMLInputElement>(root, 'Origin mới')
+    await setValue(input, 'https://example.com:65536')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(button(root, 'Thêm')).toHaveProperty('disabled', true)
+    for (let i = 1; i <= 10; i++) {
+      await setValue(input, `https://app${i}.example.com`)
+      expect(button(root, 'Thêm')).toHaveProperty('disabled', false)
+      await click(button(root, 'Thêm'))
+    }
+    await setValue(input, 'https://extra.example.com')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(root.textContent).toContain('Tối đa 10 địa chỉ')
+    expect(m().cors.origins).toHaveLength(10)
   })
 
   it('chọn thời hạn token và về mặc định', async () => {

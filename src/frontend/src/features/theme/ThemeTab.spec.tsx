@@ -27,6 +27,18 @@ describe('ThemeTab', () => {
     expect(themeOf(project()).accent).toBe('#6d28d9')
   })
 
+  it('màu hex đủ sáu chữ số, báo lỗi có liên kết với ô nhập', async () => {
+    const root = await mount(<ThemeTab />)
+    const input = byLabel<HTMLInputElement>(root, 'Mã màu nhấn')
+    await setValue(input, '#ABCDEF')
+    expect(themeOf(project()).accent).toBe('#abcdef')
+    for (const invalid of ['#abcdef0', '#abcdeg', '#abcdef ']) {
+      await setValue(input, invalid)
+      expect(document.getElementById(input.getAttribute('aria-describedby')!)?.getAttribute('role')).toBe('alert')
+      expect(themeOf(project()).accent).toBe('#abcdef')
+    }
+  })
+
   it('đổi bo góc và về mặc định', async () => {
     const root = await mount(<ThemeTab />)
     await setValue(byLabel(root, 'Độ bo góc'), '12')

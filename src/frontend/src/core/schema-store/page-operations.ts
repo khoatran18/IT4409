@@ -1,6 +1,15 @@
+// [CodeFlow · frontend Studio]
+// Thao tác thuần trên trang: thêm, đổi route, xếp thứ tự, xóa, tạo trang từ entity; kiểm tra route
+// và cảnh báo trùng route entity.
+
 import type { ComponentNode, Entity, Page, ProjectSchema, Workflow } from '@codeflow/schema'
 import { defaultProps } from '../registry'
 import { nextComponentId } from './operations'
+import { isPageRoute, LIMITS, nameError, textError } from '../../shared/validation'
+import { ROUTE_PATTERN } from './identifier'
+
+/** Route cố định của app sinh ra; page tùy biến không được dùng. */
+const RESERVED_ROUTES = ['/login', '/register', '/users', '/account/password']
 
 export interface PageResult {
   project: ProjectSchema
@@ -25,12 +34,29 @@ function nextNumber(ids: string[], prefix: string): number {
   return max + 1
 }
 
+const normalizeRoute = (route: string) => route.toLowerCase().replace(/:[^/]+/g, ':')
+
 /** null nếu route hợp lệ; `exceptPageId` là page đang được sửa (không tính là trùng với chính nó). */
 export function validateRoute(project: ProjectSchema, route: string, exceptPageId?: string): string | null {
+  const format = textError(route, LIMITS.pageRoute)
+  if (format) return format
   if (!route.startsWith('/')) return 'Route phải bắt đầu bằng "/"'
   if (/\s/.test(route)) return 'Route không được chứa khoảng trắng'
-  if (project.pages.some((p) => p.id !== exceptPageId && p.route === route)) return `Route "${route}" đã được dùng`
+  if (!ROUTE_PATTERN.test(route)) return 'Route chỉ gồm chữ không dấu, số và các ký tự - _ / : .'
+  if (!isPageRoute(route)) return 'Đường dẫn trang không hợp lệ'
+  if (RESERVED_ROUTES.includes(route.toLowerCase())) return `Route "${route}" dành riêng cho ứng dụng`
+  if (project.pages.some((p) => p.id !== exceptPageId && normalizeRoute(p.route) === normalizeRoute(route))) return `Route "${route}" đã được dùng`
   return null
+}
+
+/** Cảnh báo (không chặn) khi route trùng trang tự sinh của entity: trang tùy biến đó sẽ không bao giờ hiện. */
+export function entityRouteWarning(project: ProjectSchema, route: string): string | null {
+  const wanted = normalizeRoute(route)
+  const hit = project.entities.some(({ name }) => {
+    const base = `/${pluralKebab(name)}`
+    return [base, `${base}/new`, `${base}/:id`, `${base}/:id/edit`].some((r) => normalizeRoute(r) === wanted)
+  })
+  return hit ? 'Route này trùng trang tự sinh của entity nên trang này sẽ không hiện. Hãy đổi route (ví dụ /kho-hang).' : null
 }
 
 function uniqueRoute(project: ProjectSchema, base: string): string {
@@ -74,9 +100,14 @@ export function removePage(project: ProjectSchema, id: string): PageResult & { d
   }
 }
 
+export function pageTitleError(title: string): string | undefined {
+  return nameError(title, LIMITS.pageTitle)
+}
+
 export function renamePage(project: ProjectSchema, id: string, title: string): PageResult {
   if (!project.pages.some((p) => p.id === id)) return reject(project, 'Không tìm thấy trang')
-  if (title.trim() === '') return reject(project, 'Tên trang không được để trống')
+  const error = pageTitleError(title)
+  if (error) return reject(project, error)
   return { project: updatePage(project, id, { title: title.trim() }) }
 }
 

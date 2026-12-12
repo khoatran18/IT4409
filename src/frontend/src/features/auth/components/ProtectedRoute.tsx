@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Chặn trang cần đăng nhập, chưa đăng nhập thì chuyển về trang đăng nhập.
+
 import { useEffect, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { useAuthStore } from '../store'

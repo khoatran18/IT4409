@@ -1,30 +1,29 @@
-import { Transform } from 'class-transformer';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+// [CodeFlow · backend Studio]
+// Kiểu dữ liệu vào và luật kiểm tra cho đăng ký, đăng nhập, làm mới token của Studio.
 
-const normalizeEmail = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim().toLowerCase() : value;
+import { Matches } from 'class-validator';
+import {
+  BcryptPassword,
+  NormalizedEmail,
+} from '../../../common/validation/fields';
 
-export class RegisterDto {
-  @Transform(normalizeEmail)
-  @IsEmail({}, { message: 'Email không đúng định dạng' })
+class CredentialsDto {
+  @NormalizedEmail()
   email: string;
+}
 
-  @IsString()
-  @MinLength(8, { message: 'Mật khẩu cần ít nhất 8 ký tự' })
-  @MaxLength(72)
+export class RegisterDto extends CredentialsDto {
+  @BcryptPassword()
   password: string;
 }
 
-export class LoginDto {
-  @Transform(normalizeEmail)
-  @IsEmail({}, { message: 'Email không đúng định dạng' })
-  email: string;
-
-  @IsString()
+export class LoginDto extends CredentialsDto {
+  // Cho phép đăng nhập với mật khẩu toàn dấu cách đã tạo trước đây.
+  @BcryptPassword(false)
   password: string;
 }
 
 export class RefreshTokenDto {
-  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{64}$/, { message: 'Refresh token không hợp lệ' })
   refreshToken: string;
 }

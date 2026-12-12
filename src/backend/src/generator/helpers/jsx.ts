@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Biến cây component của một trang thành JSX, chỉ cho phép tên component trong danh sách cố định
+// (tên lạ thành Unsupported); dữ liệu qua JSON.stringify.
+
 import type { ComponentNode, ProjectSchema } from '@codeflow/schema';
 import type { HelperOptions } from 'handlebars';
 

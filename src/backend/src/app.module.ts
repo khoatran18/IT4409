@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio]
+// Module gốc của Studio API: ghép các module auth, users, projects, generate, workspaces, grants,
+// audit, config, Redis, Prisma và guard toàn cục.
+
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from './config/config.module';

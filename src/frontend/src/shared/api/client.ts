@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Client axios gọi backend Studio: tự gắn access token, gặp 401 thì làm mới bằng refresh token một
+// lần rồi thử lại.
+
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { getTokens, setTokens, type Tokens } from './tokens'
 

@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Kiểu của profile DB: image, driver, kiểu dữ liệu Prisma, cấu hình compose.
+
 import type { Database, FieldType } from '@codeflow/schema';
 
 /** Giá trị đã là biểu thức compose/shell (vd `${DB_USER:-app}`), không phải giá trị thật. */

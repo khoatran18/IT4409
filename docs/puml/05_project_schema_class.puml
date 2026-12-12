@@ -1,74 +1,53 @@
 @startuml 05_project_schema_class
 !include _style.iuml
-title Project Schema (src/schema/src/project-schema.ts): hợp đồng giữa Studio và Generator
+title Project Schema
 hide empty members
+skinparam classAttributeIconSize 0
 
-class ProjectSchema {
-  roles : string[]   <<luôn có admin, user>>
-  theme? : {accent, radius}
-  middleware? : logger · rateLimit · securityHeaders\n· cors · loginLockout
-  permissions : Record<entity, Record<role, "CRUD">>
+class ProjectSchema <<Toàn bộ dự án>> {
+  meta : Tên dự án và loại DB: Postgres hoặc MySQL
+  roles : Danh sách role của UserApp
+  permissions : Quyền CRUD theo entity và role
+  theme : Màu nhấn, độ bo góc
+  middleware : Cấu hình bảo mật của UserApp
 }
-class Meta {
-  name : string
-  version : int
-  database : "postgres" | "mysql"
+class Entity <<Bảng dữ liệu>> {
+  name : Tên entity, ví dụ Product
+  ownerOnly : Người dùng chỉ thấy bản ghi mình tạo
+  displayField : Field làm nhãn khi được tham chiếu
+  hooks : Workflow chạy trên server sau khi tạo, sửa, xóa
 }
-class Auth {
-  allowSelfRegister : boolean
+class Field <<Cột của entity>> {
+  name : Tên field
+  type : string, text, number, boolean, date, enum, ref
+  required : Bắt buộc nhập
+  unique : Không được trùng
 }
-class Entity {
-  name : identifier
-  ownerOnly : boolean
-  displayField? : string
-  hooks? : afterCreate|afterUpdate|afterDelete → workflowId
+class Page <<Trang giao diện>> {
+  route : Đường dẫn của trang, ví dụ /inventory
+  title : Tên trang
+  requireRole : Role được xem trang
 }
-class Field {
-  name : identifier
-  type : string|text|number|boolean|date|enum|ref
-  required? / unique? / default?
-  options? : string[]   <<enum>>
-  entity? : identifier  <<ref → entity đích>>
+class Component <<Khối trên trang>> {
+  type : Loại: Table, Form, Button, Input...
+  props : Thuộc tính cấu hình của khối
+  events : Workflow chạy khi có sự kiện, ví dụ onClick
 }
-class Page {
-  id
-  route : "/..."
-  title
-  requireRole : string[]
-  events? : onLoad → workflowId
+class Workflow <<Chuỗi xử lý>> {
+  nodes : Các bước
+  edges : Cạnh nối các bước
 }
-class ComponentNode {
-  id
-  type : Text|Heading|Button|Input|Select|Checkbox|\nContainer|Card|Table|Form|Grid|Stat|Chart
-  props : Record
-  events? : Record<event, workflowId>
-}
-class Workflow {
-  id
-}
-class WorkflowNode {
-  id
-  type : callApi|condition|navigate|showMessage|\nconfirm|setVariable|delay|forEach
-  config : Record
-}
-class WorkflowEdge {
-  from
-  to
-  branch? : true|false|body|done
+class Node <<Một bước>> {
+  type : Loại: Call API, Condition, Navigate...
+  config : Cấu hình của bước
 }
 
-ProjectSchema *-- Meta
-ProjectSchema *-- Auth
 ProjectSchema *-- "0..*" Entity
 ProjectSchema *-- "0..*" Page
 ProjectSchema *-- "0..*" Workflow
 Entity *-- "0..*" Field
-Field ..> Entity : ref (n-1)
-Page *-- "0..*" ComponentNode
-ComponentNode *-- "0..*" ComponentNode : children
-ComponentNode ..> Workflow : events
-Page ..> Workflow : events (onLoad)
-Entity ..> Workflow : hooks (chạy trên server)
-Workflow *-- "1..*" WorkflowNode
-Workflow *-- "0..*" WorkflowEdge
+Field ..> Entity : Ref
+Page *-- "0..*" Component
+Component ..> Workflow : Events
+Workflow *-- "1..*" Node
 @enduml

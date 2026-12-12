@@ -1,3 +1,7 @@
+// [UserApp · backend · mã do CodeFlow sinh ra]
+// Route quản lý tài khoản của app (chỉ admin): danh sách, tạo, đổi role, đặt lại mật khẩu,
+// xóa.
+
 import { Router, type Request, type Response } from 'express';
 import { parseListQuery } from '../../lib/query';
 import { currentUser } from '../../middleware/auth';
@@ -8,7 +12,7 @@ import * as service from './users.service';
 export const usersRouter = Router();
 
 usersRouter.get('/', async (req: Request, res: Response) => {
-  res.json(await service.listUsers(parseListQuery(req.query)));
+  res.json(await service.listUsers(parseListQuery(req.query, true)));
 });
 
 usersRouter.post('/', validateBody(schema.createUserSchema), async (req: Request, res: Response) => {

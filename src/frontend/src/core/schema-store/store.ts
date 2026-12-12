@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Kho Zustand giữ Project Schema đang chỉnh sửa; mọi tab đọc và ghi qua đây.
+
 import { createEmptyProject, type ProjectSchema } from '@codeflow/schema'
 import { create } from 'zustand'
 import { addComponent, findComponent, moveComponent, removeComponent, resetProps, updateProps } from './operations'

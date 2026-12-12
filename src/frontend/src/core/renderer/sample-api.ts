@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// API giả cho preview: trả dữ liệu mẫu thay cho gọi backend thật.
+
 import type { ProjectSchema } from '@codeflow/schema'
 import type { ApiCall } from './run-workflow'
 import { sampleRows } from './sample-data'

@@ -1,3 +1,6 @@
+// [UserApp · backend · mã do CodeFlow sinh ra]
+// Phân quyền theo role và hành động (tạo, đọc, sửa, xóa) theo bảng quyền ở tab Roles.
+
 import type { NextFunction, Request, Response } from 'express';
 import { can, type Action } from '../modules/auth/permissions';
 import { currentUser } from './auth';

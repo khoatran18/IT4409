@@ -1,3 +1,6 @@
+// [UserApp · frontend · mã do CodeFlow sinh ra]
+// Hàm gọi API CRUD cho một entity (danh sách, chi tiết, tạo, sửa, xóa). Mỗi entity một file.
+
 import type { {{entity.pascal}}, {{entity.pascal}}Input } from '../types/{{entity.kebab}}'
 import { api } from './client'
 import type { GroupStat, GroupStatsParams, ListParams, ListResult, StatsParams } from './types'
@@ -23,7 +26,7 @@ export const {{entity.camel}}Api = {
   },
 
   async get(id: string): Promise<{{entity.pascal}}> {
-    const res = await api.get<{ data: {{entity.pascal}} }>(`${BASE}/${id}`)
+    const res = await api.get<{ data: {{entity.pascal}} }>(`${BASE}/${encodeURIComponent(id)}`)
     return res.data.data
   },
 
@@ -33,11 +36,11 @@ export const {{entity.camel}}Api = {
   },
 
   async update(id: string, input: {{entity.pascal}}Input): Promise<{{entity.pascal}}> {
-    const res = await api.put<{ data: {{entity.pascal}} }>(`${BASE}/${id}`, input)
+    const res = await api.put<{ data: {{entity.pascal}} }>(`${BASE}/${encodeURIComponent(id)}`, input)
     return res.data.data
   },
 
   async remove(id: string): Promise<void> {
-    await api.delete(`${BASE}/${id}`)
+    await api.delete(`${BASE}/${encodeURIComponent(id)}`)
   },
 }

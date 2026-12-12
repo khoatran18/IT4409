@@ -1,0 +1,8 @@
+// [UserApp · frontend · mã do CodeFlow sinh ra]
+// Khung báo lỗi khi props của một component sai luật, thay vì làm hỏng cả trang.
+
+import { fieldErrorStyle } from '../lib/useFormValidation'
+
+export default function InvalidComponent({ name }: { name: string }) {
+  return <p role="alert" style={fieldErrorStyle}>{name} chưa được cấu hình đúng.</p>
+}

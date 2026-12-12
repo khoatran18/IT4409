@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Profile Postgres cho app sinh ra: image, driver pg, ánh xạ kiểu field sang kiểu Prisma, khối
+// compose.
+
 import type { DbProfile } from './types';
 
 export const postgres: DbProfile = {
@@ -14,7 +18,7 @@ export const postgres: DbProfile = {
       POSTGRES_USER: ${env.user}
       POSTGRES_PASSWORD: ${env.password}
     ports:
-      - "127.0.0.1:\${DB_PORT:-5432}:5432"
+      - "127.0.0.1:\${DB_PORT:-15437}:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
@@ -38,5 +42,5 @@ export const postgres: DbProfile = {
     dependencies: { '@prisma/adapter-pg': '^7.10.0', pg: '^8.16.0' },
     devDependencies: { '@types/pg': '^8.15.0' },
   },
-  envDefaults: { DB_PORT: '5432' },
+  envDefaults: { DB_PORT: '15437' },
 };

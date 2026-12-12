@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Xuất registry component và node workflow, đồng thời nạp các định nghĩa.
+
 import './components'
 import './workflow-nodes'
 

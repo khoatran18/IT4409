@@ -1,3 +1,6 @@
+// [CodeFlow · test]
+// Hàm gọi HTTP vào app sinh ra trong test (đăng nhập, gọi với token).
+
 export type Json = Record<string, any>;
 
 /** Token admin theo base URL; call() tự gắn trừ khi truyền token riêng (null = không gửi token) */

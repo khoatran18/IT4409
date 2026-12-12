@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Kho đăng ký cách vẽ từng loại component trong preview.
+
 import type { ComponentNode } from '@codeflow/schema'
 import type { ComponentType } from 'react'
 

@@ -27,6 +27,12 @@ describe('hasProjectAccess', () => {
     expect(hasProjectAccess(user, project, 'edit', 'view')).toBe(false);
   });
 
+  it('chỉ giữ quyền xem từ grant edit cũ khi staff bị hạ xuống user', () => {
+    const user = { id: 'u2', role: 'user' as const };
+    expect(hasProjectAccess(user, project, 'view', 'edit')).toBe(true);
+    expect(hasProjectAccess(user, project, 'edit', 'edit')).toBe(false);
+  });
+
   it('grant edit bao gồm view', () => {
     const user = { id: 'u2', role: 'staff' as const };
     expect(hasProjectAccess(user, project, 'view', 'edit')).toBe(true);

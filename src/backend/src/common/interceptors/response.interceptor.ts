@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio]
+// Bọc mọi phản hồi thành dạng { data, meta } thống nhất, có phân trang.
+
 import {
   CallHandler,
   ExecutionContext,

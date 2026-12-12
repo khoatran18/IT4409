@@ -1,3 +1,7 @@
+// [UserApp · frontend · mã do CodeFlow sinh ra]
+// Workflow giao diện: mỗi workflow bạn vẽ được biên dịch thành hàm async và đăng ký theo id để
+// Button, Form, Table, onLoad gọi.
+
 import { parseApiError } from '../api/errors'
 import { findEntity } from '../lib/entities'
 import { assignVariable, buildPayload, delayMs, interpolate, listOf, matches, recordId, type WorkflowScope } from './runtime'

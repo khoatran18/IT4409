@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Cách vẽ các component dữ liệu (Table, Form, Stat, Chart) trong preview bằng dữ liệu mẫu giả.
+
 import type { Entity, Field } from '@codeflow/schema'
 import { useMemo, useState, type FormEvent } from 'react'
 import { resolveProps } from '../registry'

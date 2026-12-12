@@ -1,0 +1,6 @@
+# Namespace riêng cho CodeFlow Studio. Tên Service (postgres, redis, backend, frontend) giống docker-compose
+# nên nginx.conf (proxy_pass http://backend:3000) chạy nguyên trong cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: codeflow

@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio]
+// Module sinh code của Studio.
+
 import { Module } from '@nestjs/common';
 import { ProjectsModule } from '../projects/projects.module';
 import { GenerateController } from './generate.controller';

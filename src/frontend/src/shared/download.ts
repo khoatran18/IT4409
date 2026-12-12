@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Tải file về máy: lấy tên file từ header phản hồi và lưu blob (dùng khi tải zip).
+
 /** Tên file trong `Content-Disposition: attachment; filename="..."`, undefined nếu header thiếu hoặc không đọc được. */
 export function filenameFromDisposition(header: string | undefined): string | undefined {
   const match = header && /filename="?([^";]+)"?/i.exec(header)

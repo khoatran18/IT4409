@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Chọn kết thúc dòng theo đuôi file (.ps1 và .bat dùng CRLF, còn lại LF).
+
 import { extname } from 'node:path';
 import type { GeneratedFile } from '../types';
 

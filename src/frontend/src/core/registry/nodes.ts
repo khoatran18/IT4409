@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Kiểu và kho đăng ký node workflow (loại, nhãn, cấu hình, nhánh ra, node chạy được ở server).
+
 import { SERVER_NODE_TYPES } from '@codeflow/schema'
 import type { PropDef } from './types'
 
@@ -39,7 +42,7 @@ export function listNodes(): NodeDef[] {
 }
 
 function isBlank(value: unknown): boolean {
-  return value === undefined || value === null || value === ''
+  return value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
 }
 
 export function defaultConfig(type: string): Record<string, unknown> {

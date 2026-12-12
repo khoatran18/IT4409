@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Bước 7: nén các file thành zip (fflate) với thư mục gốc, thời gian cố định, .sh có quyền chạy.
+
 import { zipSync, type Zippable } from 'fflate';
 import type { GeneratedFile } from '../types';
 

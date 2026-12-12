@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Bảng route của Studio: đăng nhập, đăng ký, danh sách project, trang chỉnh project (theo tab),
+// workspace, tài khoản.
+
 import { createBrowserRouter, Navigate } from 'react-router'
 import { LoginPage, ProtectedRoute, RegisterPage } from '../features/auth'
 import { ProjectPage, ProjectsPage } from '../features/projects'

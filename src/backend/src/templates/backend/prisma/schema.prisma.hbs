@@ -1,3 +1,7 @@
+// [UserApp · backend · mã do CodeFlow sinh ra]
+// Mô hình dữ liệu Prisma của app: bảng User, các bảng theo entity bạn khai báo ở tab Data,
+// quan hệ, unique, kiểu theo Postgres hoặc MySQL.
+
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -13,6 +17,7 @@ model User {
   passwordHash String
   role         String
   active       Boolean  @default(true)
+  sessionVersion Int    @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

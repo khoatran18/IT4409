@@ -1,3 +1,7 @@
+# [UserApp · backend · mã do CodeFlow sinh ra]
+# Dockerfile của backend: build TypeScript và Prisma trong node:22-alpine, rồi chạy bản build
+# trong image gọn.
+
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./

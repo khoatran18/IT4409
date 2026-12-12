@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Công cụ viết test giao diện (mount, gõ, bấm) cho frontend Studio; không có trong bản chạy thật.
+
 import type { ReactNode } from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -38,5 +41,11 @@ export async function click(el: HTMLElement): Promise<void> {
 export async function flush(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+export async function blur(el: HTMLElement): Promise<void> {
+  await act(async () => {
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
   })
 }

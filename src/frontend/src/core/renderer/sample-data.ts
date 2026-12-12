@@ -1,3 +1,7 @@
+// [CodeFlow · frontend Studio]
+// Sinh dữ liệu mẫu giả theo kiểu field (xác định theo số thứ tự dòng) để canvas và preview có dữ
+// liệu hiển thị.
+
 import type { Entity, Field } from '@codeflow/schema'
 
 export type SampleRow = Record<string, string | number | boolean> & { id: string }

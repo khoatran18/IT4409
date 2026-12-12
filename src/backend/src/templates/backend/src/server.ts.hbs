@@ -1,3 +1,6 @@
+// [UserApp · backend · mã do CodeFlow sinh ra]
+// Điểm khởi động backend: chạy app Express lắng nghe cổng và tắt êm khi nhận tín hiệu dừng.
+
 import { createApp } from './app';
 import { env } from './config/env';
 import { prisma } from './lib/prisma';
@@ -5,6 +8,12 @@ import { prisma } from './lib/prisma';
 const server = createApp().listen(env.PORT, () => {
   console.log({{json project.name}}, 'backend lắng nghe tại cổng', env.PORT);
 });
+
+server.requestTimeout = 30_000;
+server.headersTimeout = 10_000;
+server.keepAliveTimeout = 5_000;
+// Kiểm tra kết nối chậm thường xuyên hơn timeout mặc định của Node.
+server.setTimeout(35_000);
 
 async function shutdown() {
   // Chờ request đang chạy xong (tối đa 10 giây) rồi mới đóng kết nối database
@@ -17,5 +26,5 @@ async function shutdown() {
   await prisma.$disconnect();
   process.exit(0);
 }
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);

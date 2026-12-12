@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Bước 2: chuẩn hóa schema: xếp role theo thứ bậc, điền quyền mặc định cho entity, điền prop mặc
+// định cho mọi component.
+
 import type { ComponentNode, NameForms, ProjectSchema } from '@codeflow/schema';
 import { COMPONENT_REGISTRY } from '../../schema-validator/component-registry';
 import { camelCase, kebabCase, pascalCase, plural } from '../helpers/case';

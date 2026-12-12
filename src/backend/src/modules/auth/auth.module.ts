@@ -1,3 +1,6 @@
+// [CodeFlow · backend Studio]
+// Module xác thực của Studio.
+
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '../../config/config.service';
@@ -15,6 +18,7 @@ import { AuthService } from './auth.service';
       useFactory: (config: ConfigService) => ({
         secret: config.env.JWT_SECRET,
         signOptions: {
+          algorithm: 'HS256',
           expiresIn: durationToMs(config.env.JWT_ACCESS_TTL) / 1000,
         },
       }),

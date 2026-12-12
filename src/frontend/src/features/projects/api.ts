@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Gọi API project: danh sách, tạo, đọc, lưu Project Schema, xóa.
+
 import type { ProjectSchema } from '@codeflow/schema'
 import { api } from '../../shared/api'
 
@@ -32,11 +35,11 @@ export const projectsApi = {
     return res.data.data
   },
   async get(id: string) {
-    const res = await api.get<{ data: ProjectDetail }>(`/projects/${id}`)
+    const res = await api.get<{ data: ProjectDetail }>(`/projects/${encodeURIComponent(id)}`)
     return res.data.data
   },
   async save(id: string, schema: ProjectSchema, version: number) {
-    const res = await api.put<{ data: ProjectDetail }>(`/projects/${id}`, { schema, version })
+    const res = await api.put<{ data: ProjectDetail }>(`/projects/${encodeURIComponent(id)}`, { schema, version })
     return res.data.data
   },
 }

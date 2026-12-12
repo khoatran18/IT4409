@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Gọi API đăng ký, đăng nhập, đăng xuất, thông tin tài khoản của Studio.
+
 import { api, type Tokens } from '../../shared/api'
 
 export type Role = 'admin' | 'staff' | 'user'

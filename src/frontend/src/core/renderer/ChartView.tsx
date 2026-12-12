@@ -1,3 +1,6 @@
+// [CodeFlow · frontend Studio]
+// Vẽ biểu đồ cột, tròn, đường bằng HTML và SVG thuần cho preview.
+
 import type { GroupStat } from './data-logic'
 
 export type ChartKind = 'bar' | 'pie' | 'line'

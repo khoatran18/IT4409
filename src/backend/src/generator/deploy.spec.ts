@@ -25,7 +25,7 @@ describe('triển khai UserApp', () => {
     expect(compose).toContain('condition: service_healthy');
     expect(compose).toContain('${DB_PASSWORD:?');
     expect(compose).toContain('${JWT_SECRET:?');
-    expect(compose).toContain('${FRONTEND_PORT:-8080}:80');
+    expect(compose).toContain('${FRONTEND_PORT:-18437}:80');
     expect(compose).toContain("TRUST_PROXY: '1'");
     expect(compose).toContain(
       'postgresql://${DB_USER:-app}:${DB_PASSWORD}@db:5432/${DB_NAME:-school-admin}',
@@ -93,7 +93,7 @@ describe('triển khai UserApp', () => {
     expect(files.get('docker-compose.yml')).toContain(
       'mysql://${DB_USER:-app}',
     );
-    expect(files.get('.env.example')).toContain('DB_PORT=3306');
+    expect(files.get('.env.example')).toContain('DB_PORT=13437');
     const prisma = files.get('backend/prisma/schema.prisma')!;
     expect(prisma).toContain('provider = "mysql"');
     expect(prisma).toMatch(/description String\? @db\.MediumText/);

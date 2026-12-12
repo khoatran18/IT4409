@@ -1,3 +1,7 @@
+// [CodeFlow · backend Studio · bộ sinh code (tạo ra UserApp)]
+// Kiểu dùng trong bộ sinh code: file sinh ra, lỗi schema (SchemaValidationError), thông tin deploy
+// (secret, admin).
+
 import type { IssueCode, SchemaIssue } from '../schema-validator';
 
 export interface GeneratedFile {
