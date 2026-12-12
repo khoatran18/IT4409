@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
+import { isRecordId } from '../lib/input';
 import { prisma } from '../lib/prisma';
 import { HttpError } from './errorHandler';
 
@@ -19,17 +20,21 @@ declare module 'express-serve-static-core' {
 export const unauthenticated = (message = 'Cần đăng nhập') =>
   new HttpError(401, 'UNAUTHENTICATED', message);
 
-export function signAccessToken(user: AuthUser, expiresInSeconds: number): string {
-  return jwt.sign({ role: user.role }, env.JWT_SECRET, {
+export function signAccessToken(user: AuthUser & { sessionVersion: number }, expiresInSeconds: number): string {
+  return jwt.sign({ version: user.sessionVersion }, env.JWT_SECRET, {
+    algorithm: 'HS256',
     subject: user.id,
     expiresIn: expiresInSeconds,
   });
 }
 
-function verifyAccessToken(token: string): string {
+function verifyAccessToken(token: string): { id: string; version: number } {
   try {
     const payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
-    if (typeof payload.sub === 'string') return payload.sub;
+    if (typeof payload !== 'string' && typeof payload.sub === 'string' && isRecordId(payload.sub) &&
+        Number.isFinite(payload.exp) && Number.isSafeInteger(payload.version) && payload.version >= 0) {
+      return { id: payload.sub, version: payload.version };
+    }
   } catch {
     // hết hạn hoặc sai chữ ký
   }
@@ -40,11 +45,12 @@ function verifyAccessToken(token: string): string {
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) throw unauthenticated();
+  const token = verifyAccessToken(header.slice('Bearer '.length));
   const user = await prisma.user.findUnique({
-    where: { id: verifyAccessToken(header.slice('Bearer '.length)) },
-    select: { id: true, email: true, role: true, active: true },
+    where: { id: token.id },
+    select: { id: true, email: true, role: true, active: true, sessionVersion: true },
   });
-  if (!user?.active) throw unauthenticated('Tài khoản không còn hiệu lực');
+  if (!user?.active || user.sessionVersion !== token.version) throw unauthenticated('Tài khoản không còn hiệu lực');
   req.user = { id: user.id, email: user.email, role: user.role };
   next();
 }

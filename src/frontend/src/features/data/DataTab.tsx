@@ -1,6 +1,6 @@
 import { DATABASES, entitySchema, type Database, type Entity } from '@codeflow/schema'
 import { Plus, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import {
   addEntity,
   addField,
@@ -16,17 +16,20 @@ import {
   updateProject,
   useSchemaStore,
 } from '../../core/schema-store'
+import { isSafeKey, LIMITS } from '../../shared/validation'
 import { Button } from '../../shared/ui/Button'
+import { useProjectFieldErrors } from '../projects/field-errors'
 import { EntityHooks } from './EntityHooks'
 import { FieldRow } from './FieldRow'
 import { validateEntities, RESERVED_ENTITY_NAMES } from './validation'
 import './DataTab.css'
 
 function entityNameError(value: string, taken: string[]): string | null {
+  if (value.length > LIMITS.identifier) return `Tên entity tối đa ${LIMITS.identifier} ký tự`
   if (value === '') return 'Tên entity không được để trống'
   const parsed = entitySchema.shape.name.safeParse(value)
   if (!parsed.success) return parsed.error.issues[0].message
-  if (RESERVED_ENTITY_NAMES.includes(value)) return `Tên entity "${value}" đã dành riêng cho hệ thống`
+  if (RESERVED_ENTITY_NAMES.some((name) => name.toLowerCase() === value.toLowerCase()) || !isSafeKey(value)) return `Tên entity "${value}" đã dành riêng cho hệ thống`
   if (taken.some((name) => name.toLowerCase() === value.toLowerCase())) return `Entity "${value}" bị trùng`
   return null
 }
@@ -36,9 +39,10 @@ function entityNameError(value: string, taken: string[]): string | null {
  * ("Sản phẩm" thành SanPham). Tên gõ dở chỉ được ghi vào schema khi hợp lệ và không trùng,
  * nên các thao tác theo tên luôn rõ ràng.
  */
-function EntityNameInput({ entity, taken }: { entity: Entity; taken: string[] }) {
+function EntityNameInput({ entity, taken, serverError }: { entity: Entity; taken: string[]; serverError?: string }) {
+  const id = useId()
   const [draft, setDraft] = useState(entity.name)
-  const error = entityNameError(draft, taken)
+  const error = entityNameError(draft, taken) ?? serverError
 
   function commit(value: string) {
     setDraft(value)
@@ -50,7 +54,8 @@ function EntityNameInput({ entity, taken }: { entity: Entity; taken: string[] })
   function handleBlur() {
     if (!entityNameError(draft, taken)) return
     const normalized = toIdentifier(draft)
-    if (normalized && normalized !== draft) commit(normalized)
+    if (normalized && normalized !== draft && !entityNameError(normalized, taken)) commit(normalized)
+    else setDraft(entity.name)
   }
 
   return (
@@ -60,17 +65,19 @@ function EntityNameInput({ entity, taken }: { entity: Entity; taken: string[] })
         <input
           className="ui-input"
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? id : undefined}
           value={draft}
           onChange={(e) => commit(e.target.value)}
           onBlur={handleBlur}
         />
       </label>
-      {error && <div className="data-error">{error}</div>}
+      {error && <div className="data-error" id={id} role="alert">{error}</div>}
     </div>
   )
 }
 
-export function DataTab() {
+export function DataTab({ showIssueList = true }: { showIssueList?: boolean }) {
+  const serverError = useProjectFieldErrors()
   const project = useSchemaStore((s) => s.project)
   const [selected, setSelected] = useState(0)
   // đổi khi xóa entity để ô tên không giữ bản nháp của entity cũ
@@ -84,6 +91,8 @@ export function DataTab() {
     for (const issue of issues) map[issue.path] ??= issue.message
     return map
   }, [issues])
+  const displayPath = `entities[${entityIndex}].displayField`
+  const displayError = errors[displayPath] ?? serverError(displayPath)
 
   function handleAdd() {
     updateProject((p) => addEntity(p).project)
@@ -138,7 +147,7 @@ export function DataTab() {
 
         {entity && (
           <section className="data-editor" key={`${revision}:${entityIndex}`}>
-            <EntityNameInput entity={entity} taken={project.entities.filter((e) => e !== entity).map((e) => e.name)} />
+            <EntityNameInput entity={entity} serverError={serverError(`entities[${entityIndex}].name`)} taken={project.entities.filter((e) => e !== entity).map((e) => e.name)} />
             <label className="data-check">
               <input
                 type="checkbox"
@@ -153,6 +162,8 @@ export function DataTab() {
               <select
                 className="ui-select"
                 aria-label="displayField"
+                aria-invalid={Boolean(displayError)}
+                aria-describedby={displayError ? 'display-field-error' : undefined}
                 value={entity.displayField ?? ''}
                 onChange={(e) => updateProject((p) => setDisplayField(p, entity.name, e.target.value || undefined))}
               >
@@ -166,8 +177,8 @@ export function DataTab() {
                   ))}
               </select>
             </label>
-            {errors[`entities[${entityIndex}].displayField`] && (
-              <div className="data-error">{errors[`entities[${entityIndex}].displayField`]}</div>
+            {displayError && (
+              <div className="data-error" id="display-field-error" role="alert">{displayError}</div>
             )}
 
             <h2>Field</h2>
@@ -217,7 +228,7 @@ export function DataTab() {
         )}
       </div>
 
-      {issues.length > 0 && (
+      {showIssueList && issues.length > 0 && (
         <section className="data-issues" aria-label="Lỗi dữ liệu">
           <h2>Cần sửa ({issues.length})</h2>
           <ul>

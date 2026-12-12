@@ -1,148 +1,90 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { {{entity.camel}}Api } from '../../api/{{entity.kebab}}.api'
 import { parseApiError } from '../../api/errors'
-import RefSelect from '../../components/RefSelect'
-import { initialValues, mapFieldErrors, toPayload, validate, type FormValues } from '../../lib/fields'
+import EntityField from '../../components/EntityField'
+import { initialValues, isRecordId, mapFieldErrors, toPayload, validate } from '../../lib/fields'
+import { fieldErrorStyle, useFormValidation } from '../../lib/useFormValidation'
+import { INVALID_FORM_MESSAGE } from '../../lib/validation'
 import { {{entity.camel}}Fields, type {{entity.pascal}}Input } from '../../types/{{entity.kebab}}'
 
-const pageStyle: CSSProperties = { padding: 24, maxWidth: 520 }
-const formStyle: CSSProperties = { display: 'grid', gap: 12 }
-const labelStyle: CSSProperties = { display: 'grid', gap: 4 }
-const checkStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'center' }
-const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }
-const actionsStyle: CSSProperties = { display: 'flex', gap: 12, alignItems: 'center' }
+const pageStyle = { padding: 24, maxWidth: 520 }
+const formStyle = { display: 'grid', gap: 12 }
+const actionsStyle = { display: 'flex', gap: 12, alignItems: 'center' }
+const fields = {{entity.camel}}Fields
 
 export default function {{entity.pascal}}Form() {
   const { id } = useParams()
+  return <RecordForm key={id ?? ''} id={id} />
+}
+
+function RecordForm({ id }: { id?: string }) {
   const navigate = useNavigate()
-  const editing = id !== undefined
-  const [values, setValues] = useState<FormValues>(() => initialValues({{entity.camel}}Fields))
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [formError, setFormError] = useState('')
-  const [loading, setLoading] = useState(editing)
+  const [values, setValues] = useState(() => initialValues(fields))
+  const [loadError, setLoadError] = useState('')
+  const [loading, setLoading] = useState(id !== undefined)
   const [saving, setSaving] = useState(false)
+  const form = useFormValidation(validate(fields, values))
+  const invalidId = id !== undefined && !isRecordId(id)
 
   useEffect(() => {
-    if (id === undefined) return
+    if (id === undefined || invalidId) return
     let cancelled = false
-    {{entity.camel}}Api
-      .get(id)
+    {{entity.camel}}Api.get(id)
       .then((record) => {
-        if (!cancelled) setValues(initialValues({{entity.camel}}Fields, { ...record }))
+        if (!cancelled) setValues(initialValues(fields, { ...record }))
       })
-      .catch((e: unknown) => {
-        if (!cancelled) setFormError(parseApiError(e).message)
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(parseApiError(error).message)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
       })
-    return () => {
-      cancelled = true
-    }
-  }, [id])
+    return () => { cancelled = true }
+  }, [id, invalidId])
 
-  function setValue(name: string, value: string | boolean) {
-    setValues((current) => ({ ...current, [name]: value }))
-    setErrors((current) => ({ ...current, [name]: '' }))
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    setFormError('')
-    const clientErrors = validate({{entity.camel}}Fields, values, e.currentTarget as HTMLFormElement)
-    setErrors(clientErrors)
-    if (Object.keys(clientErrors).length > 0) return
-
-    const payload = toPayload({{entity.camel}}Fields, values) as {{entity.pascal}}Input
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (form.invalid || saving || loading || loadError || invalidId) return
+    form.setMessage('')
+    const payload = toPayload(fields, values) as {{entity.pascal}}Input
     setSaving(true)
     try {
       if (id === undefined) await {{entity.camel}}Api.create(payload)
       else await {{entity.camel}}Api.update(id, payload)
       navigate('/{{entity.pluralKebab}}')
-    } catch (err) {
-      const info = parseApiError(err)
-      setErrors(mapFieldErrors({{entity.camel}}Fields, info.fields))
-      setFormError(Object.keys(info.fields).length > 0 ? '' : info.message)
+    } catch (error) {
+      const info = parseApiError(error)
+      form.fail(mapFieldErrors({{entity.camel}}Fields, info.fields), info.message, fields.map((field) => field.name))
     } finally {
       setSaving(false)
     }
   }
 
+  if (invalidId || loadError) return <main style={pageStyle}><p role="alert">{loadError || 'Bản ghi không hợp lệ'}</p><Link to="/{{entity.pluralKebab}}">Quay lại</Link></main>
   if (loading) return <main style={pageStyle}>Đang tải...</main>
 
   return (
     <main style={pageStyle}>
-      <h1>{editing ? 'Sửa' : 'Thêm'} {{entity.pascal}}</h1>
+      <h1>{id === undefined ? 'Thêm' : 'Sửa'} {{entity.pascal}}</h1>
       <form style={formStyle} onSubmit={handleSubmit} noValidate>
-{{#each entity.fields}}
-{{#if (eq this.type "boolean")}}
-        <div>
-          <label style={checkStyle}>
-            <input
-              type="checkbox"
-              name={{{json this.name}}}
-              checked={Boolean(values[{{{json this.name}}}])}
-              onChange={(e) => setValue({{{json this.name}}}, e.target.checked)}
+        <fieldset disabled={saving} className="form-fields">
+          {fields.map((field) => (
+            <EntityField
+              key={field.name}
+              field={field}
+              value={values[field.name] ?? ''}
+              feedback={form.field(field.name)}
+              onChange={(value) => {
+                form.change(field.name)
+                setValues((current) => ({ ...current, [field.name]: value }))
+              }}
             />
-            {{this.label}}
-          </label>
-          {errors[{{{json this.name}}}] && <span style={errorStyle}>{errors[{{{json this.name}}}]}</span>}
-        </div>
-{{else}}
-        <label style={labelStyle}>
-          <span>
-            {{this.name}}{{#if this.required}} *{{/if}}
-          </span>
-{{#if (eq this.type "text")}}
-          <textarea
-            name={{{json this.name}}}
-            rows={4}
-            maxLength={65535}
-            value={String(values[{{{json this.name}}}])}
-            onChange={(e) => setValue({{{json this.name}}}, e.target.value)}
-          />
-{{else if this.ref}}
-          <RefSelect
-            entity={{{json this.ref.name}}}
-            name={{{json this.name}}}
-            value={String(values[{{{json this.name}}}])}
-            onChange={(id) => setValue({{{json this.name}}}, id)}
-          />
-{{else if (eq this.type "enum")}}
-          <select
-            name={{{json this.name}}}
-            value={String(values[{{{json this.name}}}])}
-            onChange={(e) => setValue({{{json this.name}}}, e.target.value)}
-          >
-            <option value="">-- chọn --</option>
-{{#each this.options}}
-            <option value={ {{{json this}}} }>{ {{{json this}}} }</option>
-{{/each}}
-          </select>
-{{else}}
-          <input
-            type="{{#if (eq this.type "number")}}number{{else if (eq this.type "date")}}date{{else}}text{{/if}}"
-{{#if (eq this.type "number")}}
-            step="any"
-{{/if}}
-{{#if (eq this.type "string")}}
-            maxLength={255}
-{{/if}}
-            name={{{json this.name}}}
-            value={String(values[{{{json this.name}}}])}
-            onChange={(e) => setValue({{{json this.name}}}, e.target.value)}
-          />
-{{/if}}
-          {errors[{{{json this.name}}}] && <span style={errorStyle}>{errors[{{{json this.name}}}]}</span>}
-        </label>
-{{/if}}
-{{/each}}
-        {formError && <span role="alert" style={errorStyle}>{formError}</span>}
+          ))}
+        </fieldset>
+        {(form.message || form.invalid) && <span role="alert" style={fieldErrorStyle}>{form.message || INVALID_FORM_MESSAGE}</span>}
         <div style={actionsStyle}>
-          <button type="submit" disabled={saving}>
-            {saving ? 'Đang lưu...' : 'Lưu'}
-          </button>
+          <button type="submit" disabled={saving || form.invalid}>{saving ? 'Đang lưu...' : 'Lưu'}</button>
           <Link to="/{{entity.pluralKebab}}">Hủy</Link>
         </div>
       </form>

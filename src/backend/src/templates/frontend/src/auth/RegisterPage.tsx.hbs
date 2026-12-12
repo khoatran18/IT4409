@@ -2,11 +2,14 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { parseApiError } from '../api/errors'
+import { fieldErrorStyle, useFormValidation } from '../lib/useFormValidation'
+import { INVALID_FORM_MESSAGE, validatePassword, validateEmail, validateConfirmation } from '../lib/validation'
 import { useAuth } from './AuthContext'
+import CredentialField from './CredentialField'
 
 const style = { padding: 24, maxWidth: 360 }
 const formStyle = { display: 'grid', gap: 12 }
-const MIN_PASSWORD = 8
+const names = ['email', 'password', 'confirm']
 
 export default function RegisterPage() {
   const { user, register } = useAuth()
@@ -14,36 +17,44 @@ export default function RegisterPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const form = useFormValidation({
+    email: validateEmail(email),
+    password: validatePassword(password),
+    confirm: validateConfirmation(confirm, password),
+  })
 
-  if (user) return <Navigate to="/" replace />
+  if (user) return <Navigate to={'/'} replace />
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    setError('')
-    if (password.length < MIN_PASSWORD) return setError(`Mật khẩu cần ít nhất ${MIN_PASSWORD} ký tự`)
-    if (password !== confirm) return setError('Mật khẩu nhập lại không khớp')
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (form.invalid || saving) return
+    form.setMessage('')
+    setSaving(true)
     try {
-      await register(email, password)
+      await register(email.trim(), password)
       navigate('/', { replace: true })
-    } catch (err) {
-      const info = parseApiError(err)
-      setError(info.status === 409 ? 'Email đã được đăng ký' : info.message)
+    } catch (error) {
+      const info = parseApiError(error)
+      const message = info.status === 409 ? 'Email đã được đăng ký' : info.message
+      form.fail(info.fields, message, names)
+    } finally {
+      setSaving(false)
     }
   }
 
   return (
     <main style={style}>
       <h1>Đăng ký</h1>
-      <form style={formStyle} onSubmit={handleSubmit}>
-        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input type="password" placeholder="Mật khẩu" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <input type="password" placeholder="Nhập lại mật khẩu" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
-        {error && <span role="alert">{error}</span>}
-        <button type="submit">Đăng ký</button>
-        <span>
-          Đã có tài khoản? <Link to="/login">Đăng nhập</Link>
-        </span>
+      <form style={formStyle} onSubmit={handleSubmit} noValidate>
+        <fieldset className="form-fields" disabled={saving}>
+          <CredentialField form={form} name="email" label="Email" value={email} onChange={setEmail} autoComplete="email" email />
+          <CredentialField form={form} name="password" label="Mật khẩu" value={password} onChange={setPassword} autoComplete="new-password" />
+          <CredentialField form={form} name="confirm" label="Nhập lại mật khẩu" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+        </fieldset>
+        {(form.message || (form.invalid)) && <span role="alert" style={fieldErrorStyle}>{form.message || INVALID_FORM_MESSAGE}</span>}
+        <button type="submit" disabled={saving || form.invalid}>{saving ? 'Đang gửi...' : 'Đăng ký'}</button>
+        <span>Đã có tài khoản? <Link to="/login">Đăng nhập</Link></span>
       </form>
     </main>
   )

@@ -1,0 +1,64 @@
+import type { AriaAttributes } from 'react'
+import { MAX_STRING_LENGTH, MAX_TEXT_LENGTH, type FieldMeta } from '../lib/fields'
+import { fieldErrorStyle } from '../lib/useFormValidation'
+import RefSelect from './RefSelect'
+
+interface FieldProps {
+  field: FieldMeta
+  value: string | boolean
+  onChange: (value: string | boolean) => void
+  feedback: {
+    error: string
+    errorId: string
+    input: AriaAttributes & { name: string; onBlur: () => void }
+  }
+}
+
+function FieldInput({ field, value, onChange, feedback }: FieldProps) {
+  const attrs = { ...feedback.input, 'aria-required': field.type === 'boolean' ? undefined : field.required }
+  if (field.type === 'boolean') {
+    return <input {...attrs} type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+  }
+  if (field.type === 'ref' && field.ref) {
+    return <RefSelect {...attrs} entity={field.ref.name} value={String(value)} onChange={onChange} />
+  }
+  if (field.type === 'text') {
+    return <textarea {...attrs} rows={4} maxLength={MAX_TEXT_LENGTH} value={String(value)} onChange={(e) => onChange(e.target.value)} />
+  }
+  if (field.type === 'enum') {
+    return (
+      <select {...attrs} value={String(value)} onChange={(e) => onChange(e.target.value)}>
+        <option value="">-- chọn --</option>
+        {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    )
+  }
+
+  // Giữ nguyên nội dung gõ dở như "1e" hay "2026-02-31" để kiểm tra được cả ô tùy chọn.
+  return (
+    <input
+      {...attrs}
+      type="text"
+      inputMode={field.type === 'number' ? 'decimal' : undefined}
+      placeholder={field.type === 'date' ? 'YYYY-MM-DD' : undefined}
+      maxLength={field.type === 'string' ? MAX_STRING_LENGTH : undefined}
+      value={String(value)}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  )
+}
+
+const labelStyle = { display: 'grid', gap: 4 }
+
+export default function EntityField(input: FieldProps) {
+  const { field, feedback } = input
+  return (
+    <div style={labelStyle}>
+      <label style={labelStyle}>
+        <span>{field.name}{field.required ? ' *' : ''}</span>
+        <FieldInput {...input} />
+      </label>
+      {feedback.error && <span id={feedback.errorId} style={fieldErrorStyle}>{feedback.error}</span>}
+    </div>
+  )
+}

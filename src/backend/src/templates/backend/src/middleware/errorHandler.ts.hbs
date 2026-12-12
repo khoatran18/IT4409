@@ -18,7 +18,7 @@ export class HttpError extends Error {
 }
 
 function send(res: Response, status: number, code: string, message: string, details?: ErrorDetail[]) {
-  res.status(status).json({ error: { code, message, ...(details ? { details } : {}) } });
+  res.status(status).json({ error: { code, message, details: details ?? [] } });
 }
 
 interface UniqueViolationMeta {
@@ -31,11 +31,11 @@ interface UniqueViolationMeta {
 /** Tên field vi phạm unique; với adapter pg chỉ có tên index dạng `<bảng>_<field>_key` */
 function conflictFields(meta: UniqueViolationMeta | undefined): string[] {
   const cause = meta?.driverAdapterError?.cause;
-  if (meta?.target) return meta.target;
-  if (cause?.constraint?.fields) return cause.constraint.fields;
+  if (Array.isArray(meta?.target)) return meta.target;
+  if (Array.isArray(cause?.constraint?.fields)) return cause.constraint.fields;
   const { index } = cause?.constraint ?? {};
   const prefix = `${cause?.table}_`;
-  if (index?.startsWith(prefix) && index.endsWith('_key')) {
+  if (typeof index === 'string' && index.startsWith(prefix) && index.endsWith('_key')) {
     return [index.slice(prefix.length, -'_key'.length)];
   }
   return [];
@@ -46,6 +46,7 @@ export function notFound(_req: Request, res: Response) {
 }
 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
+  if (res.headersSent) return _next(err);
   if (err instanceof HttpError) {
     return send(res, err.status, err.code, err.message, err.details);
   }
@@ -65,14 +66,23 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     if (err.code === 'P2003') {
       return send(res, 409, 'CONFLICT', 'Bản ghi đang được tham chiếu hoặc tham chiếu tới bản ghi không tồn tại');
     }
+    if (err.code === 'P2000' || err.code === 'P2020') {
+      return send(res, 422, 'VALIDATION_ERROR', 'Giá trị vượt quá giới hạn cơ sở dữ liệu');
+    }
     if (err.code === 'P2025') {
       return send(res, 404, 'NOT_FOUND', 'Không tìm thấy bản ghi');
     }
   }
-  const status = (err as { status?: number } | null)?.status;
-  if (status === 400 || status === 413) {
-    return send(res, 400, 'BAD_REQUEST', 'Request sai cấu trúc');
+  const { code, status, name } = (err ?? {}) as { code?: string; status?: number; name?: string };
+  if (code === 'P2034') return send(res, 409, 'CONFLICT', 'Dữ liệu vừa thay đổi, vui lòng thử lại');
+  if (['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028', 'ECONNREFUSED', 'ETIMEDOUT'].includes(code ?? '') ||
+      name === 'PrismaClientInitializationError' || name === 'DriverAdapterError') {
+    return send(res, 503, 'UNAVAILABLE', 'Cơ sở dữ liệu tạm thời không khả dụng');
   }
-  console.error(`${req.id} ${err instanceof Error ? err.stack : String(err)}`);
+  if (status === 413) return send(res, 413, 'PAYLOAD_TOO_LARGE', 'Dữ liệu gửi lên quá lớn');
+  if (status === 415) return send(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Định dạng dữ liệu không được hỗ trợ');
+  if (status === 400) return send(res, 400, 'BAD_REQUEST', 'Dữ liệu gửi lên sai cấu trúc');
+  // Lỗi driver có thể chứa câu SQL, dữ liệu hoặc thông tin kết nối.
+  console.error('Lỗi xử lý yêu cầu', req.id ?? '');
   send(res, 500, 'INTERNAL_ERROR', 'Lỗi máy chủ');
 }

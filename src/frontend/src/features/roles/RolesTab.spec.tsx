@@ -2,7 +2,7 @@
 import { createEmptyProject, inventorySample, schoolAdminSample } from '@codeflow/schema'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useSchemaStore } from '../../core/schema-store'
-import { click, mount, setValue, unmountAll } from '../../shared/testing/dom'
+import { blur, click, mount, setValue, unmountAll } from '../../shared/testing/dom'
 import { RolesTab } from './RolesTab'
 
 const project = () => useSchemaStore.getState().project
@@ -40,10 +40,26 @@ describe('RolesTab', () => {
     expect(byLabel(root, 'ownerOnly: Student')).not.toBeNull()
   })
 
+  it('tên role nhận 50 ký tự, chặn tên quá dài và tên dành riêng', async () => {
+    const root = await mount(<RolesTab />)
+    const input = byLabel<HTMLInputElement>(root, 'Tên role mới')
+    for (const invalid of ['a'.repeat(51), 'constructor', 'quản-trị']) {
+      await setValue(input, invalid)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      expect(button(root, 'Thêm role').disabled).toBe(true)
+    }
+    const valid = 'a'.repeat(50)
+    await setValue(input, valid)
+    await click(button(root, 'Thêm role'))
+    expect(project().roles).toContain(valid)
+  })
+
   it('đổi tên, dời và xóa role tùy chọn', async () => {
     useSchemaStore.getState().load(structuredClone(inventorySample))
     const root = await mount(<RolesTab />)
-    await setValue(byLabel<HTMLInputElement>(root, 'Tên role manager'), 'lead')
+    const input = byLabel<HTMLInputElement>(root, 'Tên role manager')
+    await setValue(input, 'lead')
+    await blur(input)
     expect(project().roles).toEqual(['admin', 'lead', 'user'])
     expect(project().permissions.Product).toMatchObject({ lead: 'CRU' })
     await click(byLabel(root, 'Xóa role lead'))

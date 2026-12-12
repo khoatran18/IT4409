@@ -5,21 +5,21 @@ export const FIELD_TYPES = ['string', 'text', 'number', 'boolean', 'date', 'enum
 
 const identifier = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Chỉ gồm chữ, số, dấu gạch dưới; bắt đầu bằng chữ');
 
-export const fieldSchema = z
-  .object({
-    name: identifier,
-    type: z.enum(FIELD_TYPES),
-    required: z.boolean().optional(),
-    unique: z.boolean().optional(),
-    default: z.union([z.string(), z.number(), z.boolean()]).optional(),
-    options: z.array(z.string()).optional(),
-    /** Chỉ dùng khi type = 'ref': tên entity đích (quan hệ nhiều-một) */
-    entity: identifier.optional(),
-  })
-  .refine((f) => f.type !== 'ref' || f.entity !== undefined, {
-    message: 'Field ref cần khai báo entity đích',
-    path: ['entity'],
-  });
+const fieldShape = z.object({
+  name: identifier,
+  type: z.enum(FIELD_TYPES),
+  required: z.boolean().optional(),
+  unique: z.boolean().optional(),
+  default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  options: z.array(z.string()).optional(),
+  /** Chỉ dùng khi type = 'ref': tên entity đích (quan hệ nhiều-một) */
+  entity: identifier.optional(),
+});
+
+export const fieldSchema = fieldShape.refine((f) => f.type !== 'ref' || f.entity !== undefined, {
+  message: 'Field ref cần khai báo entity đích',
+  path: ['entity'],
+});
 
 /**
  * Sự kiện của entity chạy một workflow phía server (UserApp backend) sau khi thao tác ghi thành công:
@@ -211,3 +211,61 @@ export type ProjectSchema = z.infer<typeof projectSchema>;
 export function createEmptyProject(name: string): ProjectSchema {
   return projectSchema.parse({ meta: { name } });
 }
+
+const draftComponent: z.ZodType<ComponentNode> = z.lazy(() =>
+  z.strictObject({
+    id: z.string().min(1),
+    type: z.string().min(1),
+    props: z.record(z.string(), z.unknown()).default({}),
+    events: z.record(z.string(), z.string()).optional(),
+    children: z.array(draftComponent).optional(),
+  }),
+);
+
+/** Schema của API lưu bản nháp. Ref có thể chưa được chọn đích khi đang thiết kế. */
+export const projectDraftSchema = projectSchema.strict().extend({
+  meta: projectSchema.shape.meta.strict(),
+  entities: z
+    .array(
+      entitySchema.strict().extend({
+        fields: z.array(fieldShape.strict().extend({
+          entity: z.union([identifier, z.literal('')]).optional(),
+        })),
+      }),
+    )
+    .default([]),
+  pages: z
+    .array(
+      pageSchema.strict().extend({
+        components: z.array(draftComponent).default([]),
+      }),
+    )
+    .default([]),
+  workflows: z
+    .array(
+      workflowSchema.strict().extend({
+        nodes: z.array(workflowNodeSchema.strict()),
+        edges: z.array(workflowEdgeSchema.strict()).default([]),
+      }),
+    )
+    .default([]),
+  auth: z
+    .object({ allowSelfRegister: z.boolean().default(false) })
+    .strict()
+    .default({ allowSelfRegister: false }),
+  theme: themeSchema.partial().strict().optional(),
+  middleware: middlewareSchema
+    .partial()
+    .strict()
+    .extend({
+      logger: middlewareSchema.shape.logger.strict().optional(),
+      rateLimit: middlewareSchema.shape.rateLimit.strict().optional(),
+      securityHeaders: middlewareSchema.shape.securityHeaders
+        .strict()
+        .optional(),
+      cors: middlewareSchema.shape.cors.strict().optional(),
+      loginLockout: middlewareSchema.shape.loginLockout.strict().optional(),
+      session: middlewareSchema.shape.session.strict().optional(),
+    })
+    .optional(),
+});

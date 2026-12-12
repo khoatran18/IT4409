@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { INVALID_FORM_MESSAGE } from '../lib/validation'
 import { useNavigate } from 'react-router-dom'
 import { runWorkflow, type MessageKind } from '../workflows'
 
@@ -6,6 +7,8 @@ interface PageState {
   /** Giá trị các ô Input/Select/Checkbox có `bindField` của trang */
   values: Record<string, unknown>
   setValue: (name: string, value: unknown) => void
+  setInvalid: (id: string, invalid: boolean) => void
+  invalidFields: ReadonlySet<string>
 }
 
 const PageContext = createContext<PageState | null>(null)
@@ -39,7 +42,17 @@ export function MessageProvider({ children }: { children?: ReactNode }) {
 export function PageStateProvider({ children }: { children?: ReactNode }) {
   const [values, setValues] = useState<Record<string, unknown>>({})
   const setValue = useCallback((name: string, value: unknown) => setValues((all) => ({ ...all, [name]: value })), [])
-  const state = useMemo(() => ({ values, setValue }), [values, setValue])
+  const [invalidFields, setInvalidFields] = useState<Set<string>>(() => new Set())
+  const setInvalid = useCallback((id: string, invalid: boolean) => {
+    setInvalidFields((current) => {
+      if (current.has(id) === invalid) return current
+      const next = new Set(current)
+      if (invalid) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+  const state = useMemo(() => ({ values, setValue, setInvalid, invalidFields }), [values, setValue, setInvalid, invalidFields])
   return <PageContext.Provider value={state}>{children}</PageContext.Provider>
 }
 
@@ -49,6 +62,17 @@ export function usePageState(): PageState {
   return state
 }
 
+export function usePageFieldError(error: string) {
+  const id = useId()
+  const { setInvalid } = usePageState()
+  useEffect(() => {
+    if (!error) return
+    setInvalid(id, true)
+    return () => setInvalid(id, false)
+  }, [id, error, setInvalid])
+  return { id, attrs: { 'aria-invalid': Boolean(error), 'aria-describedby': error ? id : undefined } }
+}
+
 /** Hỏi người dùng Có/Không cho node Confirm của workflow. */
 const askConfirm = (text: string): Promise<boolean> => Promise.resolve(window.confirm(text))
 
@@ -56,21 +80,28 @@ export interface FireOptions {
   /** Giá trị truyền vào workflow; mặc định là các ô bind của trang */
   values?: Record<string, unknown>
   params?: Record<string, unknown>
+  /** Ô vừa được sửa hợp lệ có thể còn lỗi trong lần render trước. */
+  correctedField?: string
 }
 
 /** Trả về hàm chạy workflow gắn vào sự kiện của component; kết quả cho biết sự kiện có workflow hay không. */
 export function useFire(events?: Record<string, string>) {
   const navigate = useNavigate()
-  const { values } = usePageState()
+  const { values, invalidFields } = usePageState()
   const message = useContext(MessageContext)
   return useCallback(
     (event: string, options: FireOptions = {}): boolean => {
       const id = events?.[event]
-      if (!id) return false
+      if (typeof id !== 'string' || !id) return false
+      const otherErrors = invalidFields.size - Number(invalidFields.has(options.correctedField ?? ''))
+      if (otherErrors > 0 && event !== 'onLoad') {
+        message('error', INVALID_FORM_MESSAGE)
+        return true
+      }
       void runWorkflow(id, { values: options.values ?? values, params: options.params, navigate, message, confirm: askConfirm })
       return true
     },
-    [events, values, navigate, message],
+    [events, values, navigate, message, invalidFields],
   )
 }
 

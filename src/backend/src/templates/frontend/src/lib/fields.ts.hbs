@@ -62,44 +62,50 @@ const MAX_YEAR = 9999
 /** `YYYY-MM-DD` có thật trong lịch (không có 31/02) và năm nằm trong giới hạn của DB */
 export function isValidDate(value: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (!m) return false
+  if (!m || value.length !== 10) return false
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
   if (year < MIN_YEAR || year > MAX_YEAR) return false
   const date = new Date(Date.UTC(year, month - 1, day))
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
 }
 
-/**
- * Ô `type="number"` trả về chuỗi rỗng khi người dùng gõ nội dung không phải số (vd "abc", "1e"), nên giá trị
- * trong state không phân biệt được với ô để trống. Truyền `form` để kiểm tra `validity.badInput` của chính ô nhập.
- */
-function hasBadNumberInput(form: HTMLFormElement | undefined, name: string): boolean {
-  const el = form?.elements.namedItem(name)
-  return el instanceof HTMLInputElement && el.type === 'number' && el.validity.badInput
+/** Cho phép xuống dòng và tab trong ô nhiều dòng để giữ nguyên nội dung. */
+export function hasControlCharacters(value: string, multiline = false): boolean {
+  return /[\p{Cc}\p{Cs}]/u.test(multiline ? value.replace(/[\t\r\n]/g, '') : value)
 }
 
-export function validate(fields: FieldMeta[], values: FormValues, form?: HTMLFormElement): Record<string, string> {
-  const errors: Record<string, string> = {}
-  for (const field of fields) {
-    if (field.type === 'boolean') continue
-    const value = String(values[field.name] ?? '').trim()
-    if (field.type === 'number' && hasBadNumberInput(form, field.name)) {
-      errors[field.name] = 'Phải là số'
-    } else if (value === '') {
-      if (field.required) errors[field.name] = field.type === 'ref' ? 'Bắt buộc chọn' : 'Bắt buộc nhập'
-    } else if (field.type === 'number' && !Number.isFinite(Number(value))) {
-      errors[field.name] = 'Phải là số'
-    } else if (field.type === 'string' && value.length > MAX_STRING_LENGTH) {
-      errors[field.name] = `Tối đa ${MAX_STRING_LENGTH} ký tự`
-    } else if (field.type === 'text' && value.length > MAX_TEXT_LENGTH) {
-      errors[field.name] = `Tối đa ${MAX_TEXT_LENGTH} ký tự`
-    } else if (field.type === 'date' && !isValidDate(value)) {
-      errors[field.name] = 'Ngày không hợp lệ'
-    } else if (field.type === 'enum' && !field.options.includes(value)) {
-      errors[field.name] = 'Giá trị không hợp lệ'
-    }
+export function isFiniteNumber(value: string): boolean {
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))
+}
+
+export function isRecordId(value: string): boolean {
+  return value.length === 36 &&
+    /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i.test(value)
+}
+
+export function validateField(field: FieldMeta, raw: unknown): string {
+  if (field.type === 'boolean') return typeof raw === 'boolean' ? '' : 'Chọn có hoặc không'
+  if (typeof raw !== 'string') return 'Giá trị không hợp lệ'
+  if (hasControlCharacters(raw, field.type === 'text')) return 'Có ký tự không hợp lệ'
+  if (field.type === 'string' && raw.length > MAX_STRING_LENGTH) return `Tối đa ${MAX_STRING_LENGTH} ký tự`
+  if (field.type === 'text' && raw.length > MAX_TEXT_LENGTH) return `Tối đa ${MAX_TEXT_LENGTH} ký tự`
+  const isText = field.type === 'string' || field.type === 'text'
+  const value = isText || field.type === 'number' ? raw.trim() : raw
+  if (value === '') {
+    return field.required ? (field.type === 'ref' || field.type === 'enum' ? 'Bắt buộc chọn' : 'Bắt buộc nhập') : ''
   }
-  return errors
+  if (field.type === 'number' && !isFiniteNumber(value)) return 'Phải là số'
+  if (field.type === 'date' && !isValidDate(raw)) return 'Ngày không hợp lệ'
+  if (field.type === 'enum' && !field.options.includes(raw)) return 'Giá trị không hợp lệ'
+  if (field.type === 'ref' && !isRecordId(raw)) return 'Bản ghi không hợp lệ'
+  return ''
+}
+
+export function validate(fields: FieldMeta[], values: FormValues): Record<string, string> {
+  return Object.fromEntries(fields.flatMap((field) => {
+    const error = validateField(field, values[field.name] ?? '')
+    return error ? [[field.name, error]] : []
+  }))
 }
 
 /** Chuyển giá trị form thành body gửi API; field tùy chọn để trống gửi null */
@@ -109,7 +115,7 @@ export function toPayload(fields: FieldMeta[], values: FormValues): Record<strin
     const value = values[field.name]
     if (field.type === 'ref') payload[field.ref?.idName ?? `${field.name}Id`] = String(value).trim() === '' ? null : value
     else if (field.type === 'boolean') payload[field.name] = Boolean(value)
-    else if (String(value).trim() === '') payload[field.name] = null
+    else if (value === '' || ((field.type === 'text' || field.type === 'string' || field.type === 'number') && String(value).trim() === '')) payload[field.name] = null
     else payload[field.name] = field.type === 'number' ? Number(value) : value
   }
   return payload
@@ -120,7 +126,10 @@ export function mapFieldErrors(fields: FieldMeta[], serverErrors: Record<string,
   const errors = { ...serverErrors }
   for (const field of fields) {
     const idName = field.ref?.idName
-    if (idName && serverErrors[idName]) errors[field.name] = serverErrors[idName]
+    if (idName && Object.hasOwn(serverErrors, idName)) {
+      errors[field.name] = serverErrors[idName]
+      delete errors[idName]
+    }
   }
   return errors
 }
@@ -128,6 +137,7 @@ export function mapFieldErrors(fields: FieldMeta[], serverErrors: Record<string,
 export function formatValue(value: unknown, type: FieldType): string {
   if (value === undefined || value === null || value === '') return ''
   if (type === 'ref') {
+    if (typeof value !== 'object') return ''
     const related = value as Partial<RefLabel>
     return String(related.label ?? related.id ?? '')
   }

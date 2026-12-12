@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { {{entity.camel}}Api } from '../../api/{{entity.kebab}}.api'
 import { deleteErrorMessage, errorMessage } from '../../api/errors'
 import type { ListMeta } from '../../api/types'
+import SearchField from '../../components/SearchField'
+import { lastPage, validateSearch } from '../../lib/validation'
 import { useAuth } from '../../auth/AuthContext'
 import { formatValue } from '../../lib/fields'
 import type { {{entity.pascal}} } from '../../types/{{entity.kebab}}'
@@ -30,7 +32,12 @@ export default function {{entity.pascal}}List() {
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
 
+  const searchError = validateSearch(search)
   useEffect(() => {
+    if (searchError) {
+      setLoading(false)
+      return
+    }
     let cancelled = false
     setLoading(true)
     {{entity.camel}}Api
@@ -50,15 +57,17 @@ export default function {{entity.pascal}}List() {
     return () => {
       cancelled = true
     }
-  }, [page, q, sort, reloadKey])
+  }, [page, q, sort, reloadKey, searchError])
 
   function handleSearch(e: FormEvent) {
     e.preventDefault()
+    if (searchError) return
     setPage(1)
     setQ(search.trim())
   }
 
   function toggleSort(name: string) {
+    if (searchError) return
     setPage(1)
     setSort((current) => (current === `${name}:asc` ? `${name}:desc` : `${name}:asc`))
   }
@@ -79,7 +88,7 @@ export default function {{entity.pascal}}List() {
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(meta.total / meta.pageSize))
+  const totalPages = lastPage(meta.total, meta.pageSize)
   const canUpdate = can(ENTITY, 'update')
   const canDelete = can(ENTITY, 'delete')
 
@@ -87,9 +96,9 @@ export default function {{entity.pascal}}List() {
     <main style={pageStyle}>
       <h1>Danh sách {{entity.pascal}}</h1>
       <div style={barStyle}>
-        <form onSubmit={handleSearch}>
-          <input type="search" placeholder="Tìm kiếm" value={search} onChange={(e) => setSearch(e.target.value)} />{' '}
-          <button type="submit">Tìm</button>
+        <form onSubmit={handleSearch} noValidate>
+          <SearchField value={search} error={searchError} onChange={setSearch} />
+          <button type="submit" disabled={Boolean(searchError)}>Tìm</button>
         </form>
         {can(ENTITY, 'create') && <Link to="/{{entity.pluralKebab}}/new">Thêm mới</Link>}
       </div>
@@ -135,13 +144,13 @@ export default function {{entity.pascal}}List() {
       {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
       {loading && <p>Đang tải...</p>}
       <div style={pagerStyle}>
-        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+        <button type="button" disabled={Boolean(searchError) || loading || page <= 1} onClick={() => setPage(page - 1)}>
           Trước
         </button>
         <span>
           Trang {meta.page} / {totalPages} ({meta.total} bản ghi)
         </span>
-        <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+        <button type="button" disabled={Boolean(searchError) || loading || page >= totalPages} onClick={() => setPage(page + 1)}>
           Sau
         </button>
       </div>

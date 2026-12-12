@@ -1,50 +1,71 @@
-import type { FieldMeta } from './fields'
+import { hasControlCharacters, isRecordId, MAX_STRING_LENGTH, validateField, type FieldMeta } from './fields'
 
-/** Giá trị đang nhập ở bộ lọc cột: chuỗi, hoặc khoảng `{ from, to }` cho number/date */
+/** Giá trị đang nhập ở bộ lọc cột: chuỗi hoặc khoảng số/ngày. */
 export type FilterInput = string | { from?: string; to?: string }
 export type FilterInputs = Record<string, FilterInput | undefined>
 
-/** Field có thể bật bộ lọc, gồm cả cột thời gian hệ thống */
 export function filterableFields(fields: FieldMeta[]): FieldMeta[] {
   const system = (name: string): FieldMeta => ({ name, type: 'date', required: false, unique: false, options: [] })
   return [...fields, system('createdAt'), system('updatedAt')]
 }
 
-/** Tên field trong query: field ref lọc theo `<tên>Id` */
 export function filterKey(field: FieldMeta): string {
   return field.ref?.idName ?? field.name
 }
 
-function isRange(value: FilterInput | undefined): value is { from?: string; to?: string } {
-  return typeof value === 'object' && value !== null
+function validateScalar(field: FieldMeta, value: string): string {
+  if (hasControlCharacters(value)) return 'Có ký tự không hợp lệ'
+  if (field.type !== 'text' && value.length > MAX_STRING_LENGTH) return `Tối đa ${MAX_STRING_LENGTH} ký tự`
+  if (value.trim() === '') return ''
+  if (field.type === 'boolean') return value === 'true' || value === 'false' ? '' : 'Giá trị không hợp lệ'
+  if (field.type === 'ref') return isRecordId(value) ? '' : 'Bản ghi không hợp lệ'
+  return validateField({ ...field, required: false }, value)
 }
 
-/** Chuyển các ô đã nhập thành `filter` của API; ô trống bị bỏ qua, ô số sai định dạng cũng bỏ qua để không gây 422. */
-export function buildFilter(fields: FieldMeta[], inputs: FilterInputs): Record<string, unknown> {
+export function buildFilter(fields: FieldMeta[], inputs: FilterInputs) {
   const filter: Record<string, unknown> = {}
+  const errors: Record<string, string> = {}
   for (const field of fields) {
     const input = inputs[field.name]
     if (input === undefined) continue
     const key = filterKey(field)
     if (field.type === 'number' || field.type === 'date') {
-      const range = isRange(input) ? input : { from: input, to: undefined }
-      const valid = (v?: string) => v !== undefined && v.trim() !== '' && (field.type === 'date' || !Number.isNaN(Number(v)))
+      if (typeof input === 'string') {
+        errors[field.name] = 'Nhập khoảng từ và đến'
+        continue
+      }
+      const from = input.from ?? ''
+      const to = input.to ?? ''
+      const error = validateScalar(field, from) || validateScalar(field, to)
+      if (error) {
+        errors[field.name] = error
+        continue
+      }
+      const lo = from.trim()
+      const hi = to.trim()
+      if (lo && hi && (field.type === 'number' ? Number(lo) > Number(hi) : lo > hi)) {
+        errors[field.name] = 'Giá trị từ phải nhỏ hơn hoặc bằng giá trị đến'
+        continue
+      }
       const bounds: Record<string, string> = {}
-      if (valid(range.from)) bounds.gte = String(range.from).trim()
-      if (valid(range.to)) bounds.lte = String(range.to).trim()
-      if (Object.keys(bounds).length > 0) filter[key] = bounds
-    } else if (typeof input === 'string' && input.trim() !== '') {
-      filter[key] = input.trim()
+      if (lo) bounds.gte = lo
+      if (hi) bounds.lte = hi
+      if (lo || hi) filter[key] = bounds
+    } else if (typeof input === 'string') {
+      const error = validateScalar(field, input)
+      if (error) errors[field.name] = error
+      else if (input.trim() !== '') filter[key] = field.type === 'enum' ? input : input.trim()
+    } else {
+      errors[field.name] = 'Giá trị không hợp lệ'
     }
   }
-  return filter
+  return { filter, errors }
 }
 
-/** Điều kiện của thẻ thống kê: một cặp field = giá trị; trả undefined nếu chưa cấu hình hoặc giá trị không dùng được */
+/** Điều kiện lọc thống kê dùng phép so sánh theo một giá trị. */
 export function singleFilter(fields: FieldMeta[], name: string, value: string): Record<string, unknown> | undefined {
-  if (name === '' || value === '') return undefined
-  const field = filterableFields(fields).find((f) => f.name === name)
-  if (!field) return undefined
-  if (field.type === 'number' && Number.isNaN(Number(value))) return undefined
-  return { [filterKey(field)]: value }
+  if (!name || !value.trim()) return undefined
+  const field = filterableFields(fields).find((item) => item.name === name)
+  if (!field || validateScalar(field, value)) return undefined
+  return { [filterKey(field)]: field.type === 'enum' ? value : value.trim() }
 }

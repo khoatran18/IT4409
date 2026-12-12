@@ -1,53 +1,61 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { parseApiError } from '../api/errors'
+import { fieldErrorStyle, useFormValidation } from '../lib/useFormValidation'
+import { INVALID_FORM_MESSAGE, validatePassword, validateEmail } from '../lib/validation'
 import { useAuth } from './AuthContext'
+import CredentialField from './CredentialField'
 
 const style = { padding: 24, maxWidth: 360 }
 const formStyle = { display: 'grid', gap: 12 }
-
-/** 401: sai email hoặc mật khẩu; 403: tài khoản bị khóa; còn lại hiện thông báo của server. */
-function loginErrorMessage(error: unknown): string {
-  const info = parseApiError(error)
-  if (info.status === 401) return 'Sai email hoặc mật khẩu'
-  if (info.status === 403) return 'Tài khoản đã bị khóa, hãy liên hệ quản trị viên'
-  return info.message
-}
+const names = ['email', 'password']
 
 export default function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const from = (location.state as { from?: string } | null)?.from ?? '/'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const from = (location.state as { from?: string } | null)?.from ?? '/'
+  const [saving, setSaving] = useState(false)
+  const form = useFormValidation({
+    email: validateEmail(email),
+    password: validatePassword(password),
+  })
 
   if (user) return <Navigate to={from} replace />
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    setError('')
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (form.invalid || saving) return
+    form.setMessage('')
+    setSaving(true)
     try {
-      await login(email, password)
+      await login(email.trim(), password)
       navigate(from, { replace: true })
-    } catch (err) {
-      setError(loginErrorMessage(err))
+    } catch (error) {
+      const info = parseApiError(error)
+      const message = info.status === 401 ? 'Sai email hoặc mật khẩu'
+        : info.status === 403 ? 'Tài khoản đã bị khóa, hãy liên hệ quản trị viên'
+          : info.message
+      form.fail(info.fields, message, names)
+    } finally {
+      setSaving(false)
     }
   }
 
   return (
     <main style={style}>
       <h1>Đăng nhập</h1>
-      <form style={formStyle} onSubmit={handleSubmit}>
-        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input type="password" placeholder="Mật khẩu" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        {error && <span role="alert">{error}</span>}
-        <button type="submit">Đăng nhập</button>
+      <form style={formStyle} onSubmit={handleSubmit} noValidate>
+        <fieldset className="form-fields" disabled={saving}>
+          <CredentialField form={form} name="email" label="Email" value={email} onChange={setEmail} autoComplete="username" email />
+          <CredentialField form={form} name="password" label="Mật khẩu" value={password} onChange={setPassword} autoComplete="current-password" />
+        </fieldset>
+        {(form.message || (form.invalid)) && <span role="alert" style={fieldErrorStyle}>{form.message || INVALID_FORM_MESSAGE}</span>}
+        <button type="submit" disabled={saving || form.invalid}>{saving ? 'Đang gửi...' : 'Đăng nhập'}</button>
 {{#if auth.allowSelfRegister}}
-        <span>
-          Chưa có tài khoản? <Link to="/register">Đăng ký</Link>
-        </span>
+        <span>Chưa có tài khoản? <Link to="/register">Đăng ký</Link></span>
 {{/if}}
       </form>
     </main>

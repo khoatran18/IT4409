@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios'
 import { api, getApiError, type ApiErrorBody } from '../../shared/api'
+import { readErrorBody } from '../../shared/api/errors'
 import { filenameFromDisposition } from '../../shared/download'
 
 export interface Issue {
@@ -23,8 +24,7 @@ export interface AdminAccount {
 export async function readApiError(error: unknown): Promise<ApiErrorBody> {
   if (isAxiosError(error) && error.response?.data instanceof Blob) {
     try {
-      const body = JSON.parse(await error.response.data.text()) as { error?: ApiErrorBody }
-      if (body.error) return body.error
+      return readErrorBody(JSON.parse(await error.response.data.text()))
     } catch {
       // không phải JSON: dùng thông báo chung bên dưới
     }

@@ -2,13 +2,17 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
-export interface AuditEntry {
-  action: 'grant.create' | 'grant.update' | 'grant.revoke';
+type AuditEntry = {
   actorId: string;
-  projectId: string;
   targetUserId: string;
   detail?: Prisma.InputJsonObject;
-}
+} & (
+  | {
+      action: 'grant.create' | 'grant.update' | 'grant.revoke';
+      projectId: string;
+    }
+  | { action: 'user.create' | 'user.role.update'; projectId?: never }
+);
 
 @Injectable()
 export class AuditService {

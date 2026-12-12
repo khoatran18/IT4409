@@ -41,10 +41,14 @@ Mọi đường dẫn bắt đầu bằng `/api`, gửi `Authorization: Bearer <
 
 Lỗi trả dạng `{ "error": { "code", "message", "details" } }`; `422` sai dữ liệu, `409` trùng giá trị unique hoặc bản ghi còn được tham chiếu.
 
+Máy chủ kiểm tra quyền hiện tại mỗi lần xác thực. Khóa tài khoản hoặc đổi mật khẩu thu hồi các phiên cũ. Đăng xuất thu hồi token làm mới; token truy cập đã cấp hết hạn sau `JWT_ACCESS_TTL`.
+
 {{#if hooks.length}}
 ## Hook phía server
 
-Workflow chạy trên backend sau khi thao tác ghi thành công (mã nguồn: `backend/src/workflows/index.ts`). Hook chạy với quyền hệ thống, không kích hoạt hook khác, và lỗi của hook chỉ được ghi log (`Hook thất bại`), không làm hỏng response.
+Workflow chạy sau khi thao tác ghi thành công. Call API trong hook chỉ thao tác trên các bảng dự án bằng Prisma. Hook giữ phạm vi chủ sở hữu của người thao tác cho bảng ownerOnly; với bảng khác, hook dùng quyền hệ thống được cấu hình khi thiết kế. Hook không kích hoạt hook khác.
+
+Mỗi vòng lặp tối đa 1.000 phần tử, mỗi hook tối đa 5.000 bước và 5 giây trong giao dịch riêng. Khi hook thất bại, các thay đổi của hook được hoàn tác và ghi log `Hook thất bại`. Yêu cầu ban đầu vẫn trả kết quả ghi thành công.
 
 | Entity | Sự kiện | Workflow |
 |---|---|---|

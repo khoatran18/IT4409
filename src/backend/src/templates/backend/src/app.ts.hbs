@@ -1,8 +1,9 @@
 import express from 'express';
 import { env, trustProxySetting } from './config/env';
+import { parseQueryString } from './lib/query';
 import { prisma } from './lib/prisma';
 import { authenticate } from './middleware/auth';
-import { errorHandler, notFound } from './middleware/errorHandler';
+import { errorHandler, HttpError, notFound } from './middleware/errorHandler';
 {{#if middleware.cors.enabled}}
 import { cors } from './middleware/cors';
 {{/if}}
@@ -25,11 +26,10 @@ import { {{camel}}Router } from './modules/{{kebab}}/{{kebab}}.routes';
 export function createApp() {
   const app = express();
   app.set('trust proxy', trustProxySetting(env.TRUST_PROXY));
-  // cần cho filter[<field>][gte]=...
-  app.set('query parser', 'extended');
+  app.set('query parser', parseQueryString);
+  app.disable('x-powered-by');
 
 {{#if middleware.securityHeaders.enabled}}
-  app.disable('x-powered-by');
   app.use(securityHeaders);
 {{/if}}
 {{#if middleware.logger.enabled}}
@@ -44,14 +44,15 @@ export function createApp() {
       await prisma.$queryRaw`SELECT 1`;
       res.json({ status: 'ok' });
     } catch {
-      res.status(503).json({ status: 'error', db: 'down' });
+      throw new HttpError(503, 'UNAVAILABLE', 'Chưa kết nối được cơ sở dữ liệu');
     }
   });
 
 {{#if middleware.rateLimit.enabled}}
   app.use(rateLimit(env.RATE_LIMIT_PER_MIN));
 {{/if}}
-  app.use(express.json());
+  // Giới hạn cả khi tính năng giới hạn tần suất đã được tắt trong Studio.
+  app.use(express.json({ limit: '1mb', inflate: false }));
 
   // Thứ tự lớp: securityHeaders, logger, cors, rateLimit, auth, rbac (authorize gắn trong từng router); lớp nào tắt thì bỏ qua
   app.use('/api/auth', authRouter);

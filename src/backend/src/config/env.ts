@@ -10,8 +10,24 @@ const envSchema = z.object({
   RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(100),
   LOGIN_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(10),
   GENERATE_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(10),
-  CORS_ORIGIN: z.string().default('http://localhost:5173'),
-  TRUST_PROXY: z.string().default('false'),
+  CORS_ORIGIN: z
+    .string()
+    .refine((value) => {
+      const url = URL.parse(value);
+      return (
+        url !== null &&
+        ['http:', 'https:'].includes(url.protocol) &&
+        url.origin === value
+      );
+    }, 'CORS_ORIGIN phải là địa chỉ HTTP(S), không có đường dẫn')
+    .default('http://localhost:5173'),
+  TRUST_PROXY: z
+    .string()
+    .refine(
+      (value) => value.trim().toLowerCase() !== 'true',
+      'TRUST_PROXY phải chỉ rõ số lớp proxy hoặc subnet tin cậy',
+    )
+    .default('false'),
 });
 
 export type Env = z.infer<typeof envSchema>;

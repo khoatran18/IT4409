@@ -1,31 +1,54 @@
 import { useState, type CSSProperties } from 'react'
-import { useFire, usePageState } from '../runtime/PageState'
-import { oneOf, str, type Props } from '../runtime/props'
+import { isFiniteNumber, MAX_STRING_LENGTH } from '../lib/fields'
+import { fieldErrorStyle } from '../lib/useFormValidation'
+import { MAX_EMAIL_LENGTH, validateEmail, validatePassword, validateSearch } from '../lib/validation'
+import { useFire, usePageFieldError, usePageState } from '../runtime/PageState'
+import { hasInvalidOptions, hasInvalidStrings, oneOf, str, type Props } from '../runtime/props'
+import InvalidComponent from './InvalidComponent'
 
+const types = ['text', 'number', 'password', 'email'] as const
 const fieldStyle: CSSProperties = { display: 'grid', gap: 4, fontSize: 14 }
 
-export default function Input({ props, events }: { props: Props; events?: Record<string, string> }) {
+function validateInput(type: typeof types[number], value: string): string {
+  if (!value) return ''
+  if (type === 'email') return validateEmail(value)
+  if (type === 'password') return validatePassword(value)
+  return validateSearch(value) || (type === 'number' && !isFiniteNumber(value.trim()) ? 'Phải là số' : '')
+}
+
+export default function Input({ props, events }: { props?: Props | null; events?: Record<string, string> }) {
   const { values, setValue } = usePageState()
   const fire = useFire(events)
   const [local, setLocal] = useState('')
-  const field = str(props.bindField)
+  const field = str(props?.bindField)
   const value = field ? str(values[field]) : local
+  const type = oneOf(props?.type, types, 'text')
+  const error = validateInput(type, value)
+  const feedback = usePageFieldError(error)
+
+  if (hasInvalidOptions(props?.type, types) || hasInvalidStrings(props?.label, props?.placeholder, props?.bindField)) {
+    return <InvalidComponent name="Ô nhập" />
+  }
 
   function change(next: string) {
     if (field) setValue(field, next)
     else setLocal(next)
-    fire('onChange', { values: field ? { ...values, [field]: next } : values })
+    if (!validateInput(type, next)) fire('onChange', { values: field ? { ...values, [field]: next } : values, correctedField: feedback.id })
   }
 
   return (
     <label style={fieldStyle}>
-      {str(props.label) && <span>{str(props.label)}</span>}
+      {str(props?.label) && <span>{str(props?.label)}</span>}
       <input
-        type={oneOf(props.type, ['text', 'number', 'password', 'email'] as const, 'text')}
-        placeholder={str(props.placeholder)}
+        {...feedback.attrs}
+        type={type === 'number' ? 'text' : type}
+        inputMode={type === 'number' ? 'decimal' : undefined}
+        maxLength={type === 'email' ? MAX_EMAIL_LENGTH : type === 'password' ? 72 : MAX_STRING_LENGTH}
+        placeholder={str(props?.placeholder)}
         value={value}
-        onChange={(e) => change(e.target.value)}
+        onChange={(event) => change(event.target.value)}
       />
+      {error && <span id={feedback.id} style={fieldErrorStyle}>{error}</span>}
     </label>
   )
 }

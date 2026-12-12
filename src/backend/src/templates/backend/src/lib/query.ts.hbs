@@ -1,19 +1,79 @@
+import { validationMessage } from './validation-message';
 import { z } from 'zod';
+import { isSafeText } from './input';
 import { HttpError } from '../middleware/errorHandler';
 
-export const listQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(10),
-  sort: z.string().max(200).optional(),
-  q: z.string().trim().max(255).optional(),
-  /** `filter[<field>]=...`, kiểm tra ở lib/filter */
+const MAX_QUERY_LENGTH = 8192;
+const MAX_PARAMS = 100;
+export const MAX_PAGE = 10_000;
+export const MAX_PAGE_SIZE = 100;
+
+function badQuery() {
+  return new HttpError(400, 'BAD_REQUEST', 'Cấu trúc truy vấn không hợp lệ');
+}
+
+/** Chỉ phân tích tham số đơn và filter[field][gte/lte], tránh parser tự bỏ qua khóa lạ. */
+export function parseQueryString(input: string | null | undefined): Record<string, unknown> {
+  // Express 5 gọi parser với null khi URL không có query string
+  const raw = input ?? '';
+  if (raw.length > MAX_QUERY_LENGTH) throw badQuery();
+  try {
+    decodeURIComponent(raw);
+  } catch {
+    throw badQuery();
+  }
+  const query: Record<string, unknown> = Object.create(null);
+  const filters: Record<string, unknown> = Object.create(null);
+  const seen = new Set<string>();
+  for (const [key, value] of new URLSearchParams(raw)) {
+    if (seen.size >= MAX_PARAMS || seen.has(key)) throw badQuery();
+    seen.add(key);
+    const match = /^filter\[([A-Za-z][A-Za-z0-9_]{0,51})\](?:\[([a-z]{1,10})\])?$/.exec(key);
+    if (match && match[0] === key) {
+      if (typeof query.filter === 'string') throw badQuery();
+      const [, field, op] = match;
+      if (Object.hasOwn(Object.prototype, field) || field === 'prototype') throw badQuery();
+      const current = filters[field];
+      if (!op) {
+        if (current !== undefined) throw badQuery();
+        filters[field] = value;
+      } else {
+        if (typeof current === 'string') throw badQuery();
+        const range = (current ?? Object.create(null)) as Record<string, string>;
+        range[op] = value;
+        filters[field] = range;
+      }
+      query.filter = filters;
+    } else {
+      if (!/^[A-Za-z][A-Za-z0-9]*$/.test(key) || key !== key.trim() || Object.hasOwn(Object.prototype, key) ||
+          key === 'prototype' || Object.hasOwn(query, key)) throw badQuery();
+      query[key] = value;
+    }
+  }
+  return query;
+}
+
+const positiveInteger = (max: number) => z.string().regex(/^[1-9][0-9]{0,4}$(?![\s\S])/)
+  .transform(Number).pipe(z.number().max(max));
+
+const pagination = {
+  page: positiveInteger(MAX_PAGE).default(1),
+  pageSize: positiveInteger(MAX_PAGE_SIZE).default(10),
+  q: z.string().max(255).refine(isSafeText).transform((value) => value.trim()).optional(),
+};
+
+export const listQuerySchema = z.strictObject({
+  ...pagination,
+  sort: z.string().min(1).max(200).optional(),
   filter: z.unknown().optional(),
 });
 
+const usersQuerySchema = z.strictObject(pagination);
+
 export type ListQuery = z.infer<typeof listQuerySchema>;
 
-export function parseListQuery(query: unknown): ListQuery {
-  const result = listQuerySchema.safeParse(query);
+export function parseListQuery(query: unknown, users = false): ListQuery {
+  const result = (users ? usersQuerySchema : listQuerySchema).safeParse(query, { error: validationMessage });
   if (!result.success) {
     throw new HttpError(422, 'VALIDATION_ERROR', 'Tham số truy vấn không hợp lệ', result.error.issues.map((issue) => ({
       path: issue.path.join('.'),
@@ -29,13 +89,17 @@ export function parseSort(
   allowed: readonly string[],
 ): Array<Record<string, 'asc' | 'desc'>> {
   if (!sort) return [{ createdAt: 'desc' }, { id: 'asc' }];
-  return sort.split(',').map((part) => {
-    const [field, direction = 'asc'] = part.split(':');
-    if (!allowed.includes(field) || (direction !== 'asc' && direction !== 'desc')) {
+  const fields = new Set<string>();
+  const orderBy = sort.split(',').map<Record<string, 'asc' | 'desc'>>((part) => {
+    const [field, direction = 'asc', extra] = part.split(':');
+    if (extra !== undefined || fields.has(field) || !allowed.includes(field) || (direction !== 'asc' && direction !== 'desc')) {
       throw new HttpError(422, 'VALIDATION_ERROR', 'Tham số sort không hợp lệ', [
-        { path: 'sort', message: `"${part}" không hợp lệ, field hợp lệ: ${allowed.join(', ')}` },
+        { path: 'sort', message: `Chọn trường sắp xếp hợp lệ: ${allowed.join(', ')}` },
       ]);
     }
+    fields.add(field);
     return { [field]: direction };
   });
+  if (!fields.has('id')) orderBy.push({ id: 'asc' });
+  return orderBy;
 }

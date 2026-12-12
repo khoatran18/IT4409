@@ -2,12 +2,12 @@
 export type Props = Record<string, unknown>
 
 export function str(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : value === undefined || value === null ? fallback : String(value)
+  return typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : fallback
 }
 
 export function num(value: unknown, fallback: number): number {
-  const n = typeof value === 'number' ? value : Number(value)
-  return value === undefined || value === null || value === '' || Number.isNaN(n) ? fallback : n
+  const n = typeof value === 'string' && value.trim() ? Number(value) : value
+  return typeof n === 'number' && Number.isFinite(n) ? n : fallback
 }
 
 export function bool(value: unknown, fallback = false): boolean {
@@ -15,7 +15,7 @@ export function bool(value: unknown, fallback = false): boolean {
 }
 
 export function list(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(String) : []
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
 export function oneOf<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
@@ -23,3 +23,15 @@ export function oneOf<T extends string>(value: unknown, options: readonly T[], f
 }
 
 export const ALIGN = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' } as const
+
+export function hasInvalidOptions(value: unknown, options: readonly string[]): boolean {
+  return value !== undefined && (typeof value !== 'string' || !options.includes(value))
+}
+
+export function hasInvalidStrings(...values: unknown[]): boolean {
+  return values.some((value) => value !== undefined && typeof value !== 'string')
+}
+
+export function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}

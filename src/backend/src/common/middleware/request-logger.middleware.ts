@@ -8,6 +8,7 @@ export class RequestLoggerMiddleware implements NestMiddleware {
   private readonly logger = new Logger('HTTP');
 
   use(req: AppRequest, res: Response, next: NextFunction) {
+    if (req.id) return next();
     const requestId = randomUUID();
     const startedAt = Date.now();
     req.id = requestId;
@@ -15,7 +16,7 @@ export class RequestLoggerMiddleware implements NestMiddleware {
 
     res.on('finish', () => {
       this.logger.log(
-        `${requestId} ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - startedAt}ms`,
+        `${requestId} ${req.method} ${req.path} ${res.statusCode} ${Date.now() - startedAt}ms`,
       );
     });
     next();

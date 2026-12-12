@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { getApiError } from '../../../shared/api'
+import { useFormErrors } from '../../../shared/api/useFormErrors'
+import { emailError, passwordError } from '../../../shared/validation'
 import { Button } from '../../../shared/ui/Button'
 import { Input } from '../../../shared/ui/Input'
 import { ThemeToggle } from '../../../shared/ui/ThemeToggle'
@@ -16,21 +17,27 @@ interface AuthFormProps {
 export function AuthForm({ title, submitText, onSubmit, footer }: AuthFormProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const errors = useFormErrors()
+  const invalidEmail = emailError(email)
+  const invalidPassword = passwordError(password, title !== 'Đăng nhập')
+  const emailIssue = (email !== '' ? invalidEmail : undefined) ?? errors.field('email')
+  const passwordIssue = (password !== '' ? invalidPassword : undefined) ?? errors.field('password')
+  const error = errors.general('email', 'password')
   const [submitting, setSubmitting] = useState(false)
+  const disabled = Boolean(submitting || invalidEmail || invalidPassword || emailIssue || passwordIssue)
   const navigate = useNavigate()
   const location = useLocation()
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
-    setError(null)
+    if (disabled) return
+    errors.clear()
     setSubmitting(true)
     try {
-      await onSubmit(email, password)
+      await onSubmit(email.trim(), password)
       navigate((location.state as { from?: string } | null)?.from ?? '/', { replace: true })
     } catch (err) {
-      const { message, details } = getApiError(err)
-      setError(details?.[0]?.message ?? message)
+      errors.set(err)
     } finally {
       setSubmitting(false)
     }
@@ -41,7 +48,7 @@ export function AuthForm({ title, submitText, onSubmit, footer }: AuthFormProps)
       <div className="auth-page__theme">
         <ThemeToggle />
       </div>
-      <form className="auth-form" onSubmit={handleSubmit}>
+      <form className="auth-form" noValidate onSubmit={handleSubmit}>
         <div className="auth-form__brand">
           <span className="auth-form__logo" aria-hidden="true">
             CF
@@ -56,7 +63,11 @@ export function AuthForm({ title, submitText, onSubmit, footer }: AuthFormProps)
           autoComplete="email"
           required
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          error={emailIssue}
+          onChange={(e) => {
+            setEmail(e.target.value)
+            errors.clear('email')
+          }}
         />
         <Input
           label="Mật khẩu"
@@ -65,14 +76,18 @@ export function AuthForm({ title, submitText, onSubmit, footer }: AuthFormProps)
           autoComplete={title === 'Đăng nhập' ? 'current-password' : 'new-password'}
           required
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          error={passwordIssue}
+          onChange={(e) => {
+            setPassword(e.target.value)
+            errors.clear('password')
+          }}
         />
         {error && (
           <p role="alert" className="auth-form__error">
             {error}
           </p>
         )}
-        <Button type="submit" disabled={submitting}>
+        <Button type="submit" disabled={disabled} title={invalidEmail || invalidPassword ? 'Nhập email và mật khẩu hợp lệ' : undefined}>
           {submitText}
         </Button>
         <p className="auth-form__footer">

@@ -3,7 +3,7 @@ export type Action = 'create' | 'read' | 'update' | 'delete';
 const ACTION_CODES: Record<Action, string> = { create: 'C', read: 'R', update: 'U', delete: 'D' };
 
 /** Thứ bậc role từ cao xuống thấp */
-export const ROLES = {{{json roles}}};
+export const ROLES: readonly string[] = {{{json roles}}};
 
 /** Ma trận quyền sinh từ schema: entity -> role -> chuỗi con của "CRUD" */
 const PERMISSIONS: Record<string, Record<string, string>> = {
@@ -21,5 +21,7 @@ export function roleRank(role: string): number {
 /** Admin luôn đủ quyền; role không có trong ma trận hoặc không tồn tại thì không có quyền nào */
 export function can(role: string, entity: string, action: Action): boolean {
   if (role === 'admin') return true;
-  return (PERMISSIONS[entity]?.[role] ?? '').includes(ACTION_CODES[action]);
+  if (!ROLES.includes(role) || !Object.hasOwn(PERMISSIONS, entity)) return false;
+  const permissions = PERMISSIONS[entity];
+  return Object.hasOwn(permissions, role) && permissions[role].includes(ACTION_CODES[action]);
 }

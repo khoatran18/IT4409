@@ -5,9 +5,16 @@ import {
   type ProjectSchema,
   type TemplateContext,
 } from '@codeflow/schema';
+import { z } from 'zod';
 import { dbProfiles, type DbEnv } from '../db-profiles';
 import { kebabCase, pascalCase } from '../helpers/case';
-import type { DeployContext, DeployOptions } from '../types';
+import { UNSAFE_DOTENV_CHARS } from '../helpers/field';
+import {
+  SchemaValidationError,
+  type DeployContext,
+  type DeployOptions,
+  type ValidationIssue,
+} from '../types';
 import type { NormalizedProject } from './normalize';
 
 export type RenderContext = TemplateContext & { deploy: DeployContext };
@@ -47,6 +54,39 @@ function buildDeploy(
   projectName: string,
   options: DeployOptions,
 ): DeployContext {
+  const email =
+    typeof options.admin.email === 'string'
+      ? options.admin.email.trim().toLowerCase()
+      : '';
+  const password = options.admin.password;
+  const issues: ValidationIssue[] = [];
+  if (
+    email.length > 254 ||
+    UNSAFE_DOTENV_CHARS.test(email) ||
+    /\p{Cs}/u.test(email) ||
+    !z.email().safeParse(email).success
+  ) {
+    issues.push({
+      path: 'adminEmail',
+      code: 'INVALID',
+      message: 'Email quản trị không hợp lệ',
+    });
+  }
+  if (
+    typeof password !== 'string' ||
+    Buffer.byteLength(password) < 8 ||
+    Buffer.byteLength(password) > 72 ||
+    UNSAFE_DOTENV_CHARS.test(password) ||
+    /\p{Cs}/u.test(password)
+  ) {
+    issues.push({
+      path: 'adminPassword',
+      code: 'INVALID',
+      message:
+        'Mật khẩu cần từ 8 đến 72 byte và không chứa dấu nháy đơn, dấu gạch chéo ngược hay ký tự điều khiển',
+    });
+  }
+  if (issues.length > 0) throw new SchemaValidationError(issues);
   const profile = dbProfiles[database];
   const composeEnv: DbEnv = {
     host: 'db',
@@ -64,6 +104,7 @@ function buildDeploy(
   };
   return {
     ...options,
+    admin: { email, password },
     db: {
       id: profile.id,
       prismaProvider: profile.prismaProvider,

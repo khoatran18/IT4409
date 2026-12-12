@@ -1,0 +1,26 @@
+import { useId } from 'react'
+import { MAX_STRING_LENGTH } from '../lib/fields'
+import { fieldErrorStyle } from '../lib/useFormValidation'
+
+export default function SearchField({ value, error, onChange }: {
+  value: string
+  error: string
+  onChange: (value: string) => void
+}) {
+  const errorId = useId()
+  return (
+    <label className="credential-field">
+      <input
+        type="search"
+        aria-label="Tìm kiếm"
+        placeholder="Tìm kiếm"
+        maxLength={MAX_STRING_LENGTH}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? errorId : undefined}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error && <span id={errorId} style={fieldErrorStyle}>{error}</span>}
+    </label>
+  )
+}

@@ -6,6 +6,12 @@ const server = createApp().listen(env.PORT, () => {
   console.log({{json project.name}}, 'backend lắng nghe tại cổng', env.PORT);
 });
 
+server.requestTimeout = 30_000;
+server.headersTimeout = 10_000;
+server.keepAliveTimeout = 5_000;
+// Kiểm tra kết nối chậm thường xuyên hơn timeout mặc định của Node.
+server.setTimeout(35_000);
+
 async function shutdown() {
   // Chờ request đang chạy xong (tối đa 10 giây) rồi mới đóng kết nối database
   const forced = setTimeout(() => process.exit(1), 10_000);
@@ -17,5 +23,5 @@ async function shutdown() {
   await prisma.$disconnect();
   process.exit(0);
 }
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);

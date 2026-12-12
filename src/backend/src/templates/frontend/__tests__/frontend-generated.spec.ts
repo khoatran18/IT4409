@@ -25,20 +25,25 @@ describe('FE sinh ra từ generator thật', () => {
       'frontend/src/api/types.ts',
       'frontend/src/auth/AuthContext.tsx',
       'frontend/src/auth/ChangePasswordPage.tsx',
+      'frontend/src/auth/CredentialField.tsx',
       'frontend/src/auth/LoginPage.tsx',
       'frontend/src/auth/ProtectedRoute.tsx',
       'frontend/src/auth/UsersPage.tsx',
+      'frontend/src/auth/userActions.ts',
       ...[
         'Button',
         'Card',
         'Chart',
         'Checkbox',
         'Container',
+        'EntityField',
         'Form',
         'Grid',
         'Heading',
         'Input',
+        'InvalidComponent',
         'RefSelect',
+        'SearchField',
         'Select',
         'Stat',
         'Table',
@@ -49,6 +54,8 @@ describe('FE sinh ra từ generator thật', () => {
       'frontend/src/lib/entities.ts',
       'frontend/src/lib/fields.ts',
       'frontend/src/lib/filters.ts',
+      'frontend/src/lib/useFormValidation.ts',
+      'frontend/src/lib/validation.ts',
       'frontend/src/main.tsx',
       'frontend/src/pages/PagePlaceholder.tsx',
       'frontend/src/pages/StudentsPage.tsx',
@@ -129,15 +136,16 @@ describe('FE sinh ra từ generator thật', () => {
     expect(app).toContain('path="/products/:id/edit"');
   });
 
-  it('FormPage dùng input theo kiểu field', async () => {
+  it('FormPage dùng điều khiển chung theo kiểu field', async () => {
     const files = await frontendFiles(inventorySample);
     const form = files.find((f) => f.path === 'frontend/src/pages/product/FormPage.tsx')!.content;
-    expect(form).toContain('<textarea');
-    expect(form).toContain('<select');
-    expect(form).toContain('type="checkbox"');
-    expect(form).toContain('type="date"');
-    expect(form).toContain('type="number"');
-    expect(form).toContain("<option value={'Electronics'}>");
+    const fields = files.find((f) => f.path === 'frontend/src/components/EntityField.tsx')!.content;
+    expect(form).toContain('<EntityField');
+    expect(fields).toContain('<textarea');
+    expect(fields).toContain('<select');
+    expect(fields).toContain('type="checkbox"');
+    expect(fields).toContain('YYYY-MM-DD');
+    expect(fields).toContain("'decimal'");
   });
 
   it('nginx.conf và Dockerfile đủ các thành phần', async () => {
@@ -197,7 +205,7 @@ describe('trang kéo thả sinh JSX thật', () => {
     expect(read('src/routes.ts')).toContain("'/register'");
   });
 
-  it('UsersPage chỉ cho gán role thấp hơn admin và route /users yêu cầu admin', async () => {
+  it('UsersPage dùng danh sách vai trò của dự án và route /users yêu cầu admin', async () => {
     const files = await frontendFiles(inventorySample);
     const users = files.find((f) => f.path === 'frontend/src/auth/UsersPage.tsx')!.content;
     expect(users).toContain("['admin', 'manager', 'user']");
@@ -287,8 +295,9 @@ describe('trang kéo thả sinh JSX thật', () => {
       expect(order).toContain("'id' | 'createdAt' | 'updatedAt' | 'customer'");
       expect(order).toContain("type: 'ref'");
       const form = read('src/pages/order/FormPage.tsx');
-      expect(form).toContain('<RefSelect');
-      expect(form).toContain('entity="Customer"');
+      expect(form).toContain('<EntityField');
+      expect(read('src/components/EntityField.tsx')).toContain('entity={field.ref.name}');
+      expect(order).toContain("name: 'Customer'");
       expect(form).toContain('mapFieldErrors(orderFields, info.fields)');
       const list = read('src/pages/order/ListPage.tsx');
       expect(list).toContain("toggleSort('customerId')");

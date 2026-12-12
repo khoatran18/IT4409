@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Plus } from 'lucide-react'
 import {
   addRole,
@@ -18,6 +18,7 @@ import {
   useSchemaStore,
   type PermissionAction,
 } from '../../core/schema-store'
+import { useProjectFieldErrors } from '../projects/field-errors'
 import { Button } from '../../shared/ui/Button'
 import './RolesTab.css'
 
@@ -28,12 +29,14 @@ const ACTION_NAMES: Record<PermissionAction, string> = { C: 'Tạo', R: 'Đọc'
 /** Tên gõ dở chỉ được ghi vào schema khi hợp lệ và không trùng. */
 function RoleNameInput({ role }: { role: string }) {
   const project = useSchemaStore((s) => s.project)
+  const errorId = useId()
   const [draft, setDraft] = useState(role)
-  const error = roleNameError(project, draft, role)
+  const serverError = useProjectFieldErrors()
+  const error = roleNameError(project, draft, role) ?? serverError(`roles[${project.roles.indexOf(role)}]`)
 
-  function handleChange(value: string) {
-    setDraft(value)
-    if (value !== role && !roleNameError(project, value, role)) updateProject((p) => renameRole(p, role, value))
+  function commit() {
+    if (!roleNameError(project, draft, role) && draft !== role) updateProject((p) => renameRole(p, role, draft))
+    setDraft(role)
   }
 
   return (
@@ -42,10 +45,13 @@ function RoleNameInput({ role }: { role: string }) {
         className="ui-input"
         aria-label={`Tên role ${role}`}
         aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
         value={draft}
-        onChange={(e) => handleChange(e.target.value)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit() }}
       />
-      {error && <div className="roles-error">{error}</div>}
+      {error && <div className="roles-error" id={errorId} role="alert">{error}</div>}
     </div>
   )
 }
@@ -89,6 +95,7 @@ function RoleList({ roles }: { roles: string[] }) {
 
 function AddRoleForm() {
   const project = useSchemaStore((s) => s.project)
+  const errorId = useId()
   const [name, setName] = useState('')
   const error = name === '' ? null : roleNameError(project, name)
 
@@ -106,6 +113,7 @@ function AddRoleForm() {
           className="ui-input"
           aria-label="Tên role mới"
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           value={name}
           placeholder="staff"
           onChange={(e) => setName(e.target.value)}
@@ -115,7 +123,7 @@ function AddRoleForm() {
       <Button variant="secondary" disabled={name === '' || error !== null} onClick={handleAdd} icon={Plus}>
         Thêm role
       </Button>
-      {error && <div className="roles-error">{error}</div>}
+      {error && <div className="roles-error" id={errorId} role="alert">{error}</div>}
     </div>
   )
 }

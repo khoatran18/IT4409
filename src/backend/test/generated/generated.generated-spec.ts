@@ -357,6 +357,44 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
       expect(res.body.error.code).toBe('BAD_REQUEST');
     });
 
+    it('chặn body sai định dạng, quá lớn và dữ liệu NUL mà không lộ lỗi nội bộ', async () => {
+      const large = await call(api(), 'POST', '/students', {
+        name: 'x'.repeat(1_048_576),
+      });
+      expect(large.status).toBe(413);
+      const wrongType = await fetch(`${api()}/students`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminTokens.get(api())}`,
+          'Content-Type': 'text/plain',
+        },
+        body: '{"name":"Không phải JSON media type"}',
+      });
+      expect(wrongType.status).toBe(415);
+      const nul = await call(api(), 'POST', '/students', {
+        name: 'Tiếng Việt\0',
+      });
+      expect(nul.status).toBe(422);
+      expect(nul.body.error).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        details: [{ path: 'name' }],
+      });
+      expect(JSON.stringify(nul.body)).not.toMatch(/Prisma|stack|passwordHash/);
+    });
+
+    it('không nhận token trên URL, kể cả khi token hợp lệ', async () => {
+      const token = adminTokens.get(api());
+      const res = await callAs(api(), null)(
+        'GET',
+        `/students?access_token=${token}`,
+      );
+      expect(res.status).toBe(401);
+      expect(res.body.error).toMatchObject({
+        code: 'UNAUTHENTICATED',
+        details: [],
+      });
+    });
+
     it('xóa trả 204 rồi đọc lại 404', async () => {
       const del = await call(api(), 'DELETE', `/students/${ids[0]}`);
       expect(del.status).toBe(204);
@@ -607,8 +645,27 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
       });
       expect(asAdmin.status).toBe(201);
       expect(asAdmin.body.data.role).toBe('admin');
-      const secondLogin = await login(api(), 'second-admin@x.com', body.password);
+      const secondLogin = await login(
+        api(),
+        'second-admin@x.com',
+        body.password,
+      );
       expect(secondLogin.status).toBe(200);
+      expect(
+        (
+          await call(api(), 'PUT', `/users/${asAdmin.body.data.id}/role`, {
+            role: 'user',
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await callAs(api(), secondLogin.body.data.accessToken)(
+            'GET',
+            '/users',
+          )
+        ).status,
+      ).toBe(403);
       const unknown = await call(api(), 'POST', '/users', {
         ...body,
         role: 'ghost',
@@ -650,6 +707,54 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
         (await call(api(), 'PUT', '/users/khong-co/role', { role: 'user' }))
           .status,
       ).toBe(404);
+    });
+
+    it('hai admin thao tác đồng thời vẫn còn một admin đang hoạt động', async () => {
+      const school = api();
+      const original = (await call(school, 'GET', '/auth/me')).body.data;
+      const second = await createUserToken(
+        school,
+        'parallel-admin@x.com',
+        'admin',
+      );
+      const asSecond = callAs(school, second.token);
+      const outcomes = await Promise.all([
+        call(school, 'PUT', `/users/${second.id}/role`, { role: 'user' }),
+        asSecond('PUT', `/users/${original.id}/status`, { active: false }),
+      ]);
+      expect(
+        outcomes
+          .map(({ status }) => status)
+          .sort((left, right) => left - right),
+      ).toEqual([200, 403]);
+      const win = outcomes[0].status === 200;
+      const admin = win ? callAs(school, adminTokens.get(school)!) : asSecond;
+      const list = await admin('GET', '/users?pageSize=100');
+      expect(
+        list.body.data.filter(
+          (user: Json) => user.role === 'admin' && user.active,
+        ),
+      ).toHaveLength(1);
+      if (!win) {
+        expect(
+          (await admin('PUT', `/users/${original.id}/status`, { active: true }))
+            .status,
+        ).toBe(200);
+        const loggedIn = await login(
+          school,
+          TEST_ADMIN.email,
+          TEST_ADMIN.password,
+        );
+        expect(loggedIn.status).toBe(200);
+        adminTokens.set(school, loggedIn.body.data.accessToken);
+        expect(
+          (
+            await call(school, 'PUT', `/users/${second.id}/role`, {
+              role: 'user',
+            })
+          ).status,
+        ).toBe(200);
+      }
     });
 
     it('khóa user: đăng nhập bị từ chối, token cũ và refresh cũ mất hiệu lực; mở khóa dùng lại được', async () => {
@@ -719,6 +824,51 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
           })
         ).status,
       ).toBe(401);
+    });
+
+    it('hai lần làm mới đồng thời chỉ đổi được một token', async () => {
+      const first = (await login(api(), 'viewer@x.com', viewer.password)).body
+        .data;
+      const refresh = () =>
+        callAs(api(), null)('POST', '/auth/refresh', {
+          refreshToken: first.refreshToken,
+        });
+      const results = await Promise.all([refresh(), refresh()]);
+      expect(
+        results.map((result) => result.status).sort((a, b) => a - b),
+      ).toEqual([200, 401]);
+      const winner = results.find((result) => result.status === 200)!;
+      expect(winner.body.data.refreshToken).not.toBe(first.refreshToken);
+      expect((await refresh()).status).toBe(401);
+    });
+
+    it('đổi mật khẩu khác giá trị cũ và thu hồi token truy cập lẫn token làm mới cũ', async () => {
+      const user = await createUserToken(api(), 'session@x.com', 'user');
+      const previous = (await login(api(), 'session@x.com', user.password)).body
+        .data;
+      const as = callAs(api(), previous.accessToken);
+      const same = await as('POST', '/auth/change-password', {
+        currentPassword: user.password,
+        newPassword: user.password,
+      });
+      expect(same.status).toBe(422);
+      expect(same.body.error.details[0].path).toBe('newPassword');
+      const changed = await as('POST', '/auth/change-password', {
+        currentPassword: user.password,
+        newPassword: 'new-password-1',
+      });
+      expect(changed.status).toBe(204);
+      expect((await as('GET', '/auth/me')).status).toBe(401);
+      expect(
+        (
+          await callAs(api(), null)('POST', '/auth/refresh', {
+            refreshToken: previous.refreshToken,
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (await login(api(), 'session@x.com', 'new-password-1')).status,
+      ).toBe(200);
     });
 
     it('đổi mật khẩu: sai mật khẩu hiện tại 422, đúng thì đăng nhập bằng mật khẩu mới', async () => {
@@ -793,6 +943,26 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
 
   describe('inventory: tự đăng ký, thứ bậc role và ownerOnly', () => {
     const api = () => servers.inventory.base;
+
+    it('từ chối tự đăng ký kèm quyền admin, mật khẩu quá số byte và email quá dài', async () => {
+      const post = callAs(api(), null);
+      for (const body of [
+        { email: 'forged@x.com', password: 'Passw0rd-user', role: 'admin' },
+        { email: 'long-pass@x.com', password: '😀'.repeat(19) },
+        { email: `${'a'.repeat(251)}@x.com`, password: 'Passw0rd-user' },
+      ]) {
+        expect((await post('POST', '/auth/register', body)).status).toBe(422);
+      }
+      const valid = await post('POST', '/auth/register', {
+        email: '  Unicode@X.COM ',
+        password: '😀'.repeat(18),
+      });
+      expect(valid.status).toBe(201);
+      expect(valid.body.data.user).toMatchObject({
+        email: 'unicode@x.com',
+        role: 'user',
+      });
+    });
 
     it('register tạo user role user và trả token; email trùng 409', async () => {
       const body = { email: 'Self@x.com', password: 'Passw0rd-user' };
@@ -1036,6 +1206,36 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
       expect((await call(api(), 'GET', '/orders?filter=oops')).status).toBe(
         400,
       );
+    });
+
+    it('không coi %, _ là wildcard và từ chối tham số lọc lồng hoặc trùng', async () => {
+      const customer = await call(api(), 'POST', '/customers', {
+        name: 'Cửa hàng 100%_A',
+      });
+      expect(customer.status).toBe(201);
+      for (const query of ['q=%25_', 'filter[name]=%25_']) {
+        const result = await call(api(), 'GET', `/customers?${query}`);
+        expect(result.status).toBe(200);
+        expect(result.body.data.map((row: Json) => row.name)).toEqual([
+          'Cửa hàng 100%_A',
+        ]);
+      }
+      for (const query of [
+        'filter[__proto__]=1',
+        'filter[name][gte][x]=1',
+        'page=1&page=2',
+      ]) {
+        expect((await call(api(), 'GET', `/customers?${query}`)).status).toBe(
+          400,
+        );
+      }
+      const bad = await call(api(), 'POST', '/orders', {
+        code: 'Không lưu',
+        total: 1,
+        customerId: '59c005fa-d099-43b7-b102-303d33b9fdd6',
+      });
+      expect(bad.status).toBe(422);
+      expect(bad.body.error.details[0].path).toBe('customerId');
     });
 
     it('stats: count, sum, avg, min, max, có filter', async () => {

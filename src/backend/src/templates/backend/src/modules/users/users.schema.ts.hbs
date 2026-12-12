@@ -1,16 +1,14 @@
 import { z } from 'zod';
 import { emailSchema, passwordSchema } from '../auth/auth.schema';
+import { ROLES } from '../auth/permissions';
 
-export const createUserSchema = z.object({
+const role = z.enum(ROLES, 'Vai trò không hợp lệ');
+
+export const createUserSchema = z.strictObject({
   email: emailSchema,
   password: passwordSchema,
-  role: z.string().min(1),
+  role,
 });
 
-export const setRoleSchema = z.object({
-  role: z.string().min(1),
-});
-
-export const setStatusSchema = z.object({
-  active: z.boolean(),
-});
+export const setRoleSchema = z.strictObject({ role });
+export const setStatusSchema = z.strictObject({ active: z.boolean() });

@@ -1,26 +1,34 @@
 import { useState, type CSSProperties } from 'react'
-import { useFire, usePageState } from '../runtime/PageState'
-import { str, type Props } from '../runtime/props'
+import { useFire, usePageFieldError, usePageState } from '../runtime/PageState'
+import { fieldErrorStyle } from '../lib/useFormValidation'
+import InvalidComponent from './InvalidComponent'
+import { hasInvalidStrings, str, type Props } from '../runtime/props'
 
 const fieldStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }
 
-export default function Checkbox({ props, events }: { props: Props; events?: Record<string, string> }) {
+export default function Checkbox({ props, events }: { props?: Props | null; events?: Record<string, string> }) {
   const { values, setValue } = usePageState()
   const fire = useFire(events)
   const [local, setLocal] = useState(false)
-  const field = str(props.bindField)
-  const checked = field ? Boolean(values[field]) : local
+  const field = str(props?.bindField)
+  const value = field && Object.hasOwn(values, field) ? values[field] : local
+  const checked = value === true
+  const error = typeof value === 'boolean' ? '' : 'Chọn có hoặc không'
+  const feedback = usePageFieldError(error)
+
+  if (hasInvalidStrings(props?.label, props?.bindField)) return <InvalidComponent name="Ô đánh dấu" />
 
   function change(next: boolean) {
     if (field) setValue(field, next)
     else setLocal(next)
-    fire('onChange', { values: field ? { ...values, [field]: next } : values })
+    fire('onChange', { values: field ? { ...values, [field]: next } : values, correctedField: feedback.id })
   }
 
   return (
     <label style={fieldStyle}>
-      <input type="checkbox" checked={checked} onChange={(e) => change(e.target.checked)} />
-      <span>{str(props.label)}</span>
+      <input {...feedback.attrs} type="checkbox" checked={checked} onChange={(e) => change(e.target.checked)} />
+      <span>{str(props?.label)}</span>
+      {error && <span id={feedback.id} style={fieldErrorStyle}>{error}</span>}
     </label>
   )
 }

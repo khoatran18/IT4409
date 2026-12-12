@@ -53,6 +53,22 @@ describe('useProjectSession', () => {
     expect(useProjectSession.getState().savedJson).toBe(JSON.stringify(useSchemaStore.getState().project))
   })
 
+  it('kết quả lưu đến muộn không đổi phiên bản của dự án đang mở', async () => {
+    vi.spyOn(projectsApi, 'get').mockResolvedValueOnce(detail()).mockResolvedValueOnce(detail({
+      id: 'p2', version: 8, schema: createEmptyProject('Dự án khác'),
+    }))
+    let finishSave!: (value: ProjectDetail) => void
+    const pending = new Promise<ProjectDetail>((resolve) => { finishSave = resolve })
+    vi.spyOn(projectsApi, 'save').mockReturnValue(pending)
+    await useProjectSession.getState().open('p1')
+    const save = useProjectSession.getState().save()
+    await useProjectSession.getState().open('p2')
+    finishSave(detail({ version: 4 }))
+    expect(await save).toBe(true)
+    expect(useProjectSession.getState()).toMatchObject({ id: 'p2', version: 8, saving: false })
+    expect(useSchemaStore.getState().project.meta.name).toBe('Dự án khác')
+  })
+
   it('409 đặt cờ conflict, không đổi version và giữ nguyên chỉnh sửa', async () => {
     vi.spyOn(projectsApi, 'get').mockResolvedValue(detail())
     vi.spyOn(projectsApi, 'save').mockRejectedValue(conflict())

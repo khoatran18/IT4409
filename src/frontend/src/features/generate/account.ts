@@ -1,14 +1,12 @@
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+import { emailError, passwordError } from '../../shared/validation'
+
+// Seed dùng z.email(), chỉ nhận phần tên và tên miền ASCII.
+const SEED_EMAIL = /^[A-Za-z0-9_+.-]+@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/
 const UNSAFE_PASSWORD = /['\\\p{Cc}]/u
 
-export function validateAccount(email: string, password: string): Record<'email' | 'password', string | null> {
+export function validateAccount(email: string, password: string) {
   return {
-    email: EMAIL_PATTERN.test(email.trim()) ? null : 'Email không đúng định dạng',
-    password:
-      password.length < 8
-        ? 'Mật khẩu cần ít nhất 8 ký tự'
-        : UNSAFE_PASSWORD.test(password)
-          ? "Mật khẩu không được chứa dấu ', dấu \\ hoặc ký tự điều khiển"
-          : null,
+    email: emailError(email) ?? (SEED_EMAIL.test(email.trim()) ? undefined : 'Email admin không đúng định dạng'),
+    password: passwordError(password) ?? (UNSAFE_PASSWORD.test(password) ? 'Mật khẩu chứa ký tự không hợp lệ' : undefined),
   }
 }

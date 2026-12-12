@@ -92,7 +92,8 @@ describe('ràng buộc theo database', () => {
     for (const route of ['/a b', '/a"b', '/login', '/users', '/register', '/account/password']) {
       expect(paths(project({ pages: [page(route)] }))).toContain('pages[0].route:INVALID');
     }
-    expect(paths(project({ pages: [page('/bao-cao/:id')] }))).toEqual([]);
+    expect(paths(project({ pages: [page('/bao-cao/:id')] }))).toContain('pages[0].route:REQUIRED');
+    expect(paths(project({ pages: [{ ...page('/'), components: [] }, page('/bao-cao/:id')] }))).toEqual([]);
   });
 
   it('tiêu đề page có độ dài tối đa', () => {

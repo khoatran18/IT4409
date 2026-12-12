@@ -1,9 +1,11 @@
+import { escapeLike, isCalendarDate, isRecordId, isSafeText } from './input';
 import { HttpError } from '../middleware/errorHandler';
 
 export type FilterKind = 'string' | 'number' | 'boolean' | 'date' | 'enum' | 'ref';
 
 export interface FilterSpec {
   kind: FilterKind;
+  maxLength?: number;
   options?: readonly string[];
 }
 
@@ -18,9 +20,12 @@ function invalid(path: string, message: string): HttpError {
 }
 
 function parseScalar(path: string, spec: FilterSpec, value: unknown): unknown {
-  if (typeof value !== 'string' || value === '') throw invalid(path, 'Cần đúng một giá trị không rỗng');
+  if (typeof value !== 'string' || value.trim() === '' || !isSafeText(value) || value.length > (spec.maxLength ?? 255)) throw invalid(path, 'Cần đúng một giá trị không rỗng');
   switch (spec.kind) {
     case 'number': {
+      if (!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?$/i.test(value) || value !== value.trim()) {
+        throw invalid(path, 'Không phải số');
+      }
       const n = Number(value);
       if (!Number.isFinite(n)) throw invalid(path, 'Không phải số');
       return n;
@@ -29,12 +34,14 @@ function parseScalar(path: string, spec: FilterSpec, value: unknown): unknown {
       if (value !== 'true' && value !== 'false') throw invalid(path, 'Chỉ nhận true hoặc false');
       return value === 'true';
     case 'date': {
-      const d = new Date(value);
-      if (Number.isNaN(d.getTime())) throw invalid(path, 'Không phải ngày hợp lệ (ISO 8601)');
-      return d;
+      if (!isCalendarDate(value)) throw invalid(path, 'Ngày phải có dạng YYYY-MM-DD');
+      return new Date(value);
     }
     case 'enum':
-      if (!spec.options?.includes(value)) throw invalid(path, `Giá trị hợp lệ: ${spec.options?.join(', ')}`);
+      if (!spec.options?.includes(value)) throw invalid(path, 'Giá trị chưa có trong danh sách');
+      return value;
+    case 'ref':
+      if (!isRecordId(value)) throw invalid(path, 'Mã bản ghi không hợp lệ');
       return value;
     default:
       return value;
@@ -55,7 +62,7 @@ export function buildFilter(raw: unknown, specs: FilterSpecs): Record<string, un
   for (const [field, value] of Object.entries(raw)) {
     const spec = Object.hasOwn(specs, field) ? specs[field] : undefined;
     if (!spec) {
-      throw new HttpError(400, 'BAD_REQUEST', `Không lọc được theo "${field}", field hợp lệ: ${Object.keys(specs).join(', ')}`);
+      throw new HttpError(400, 'BAD_REQUEST', 'Trường lọc không hợp lệ');
     }
     const path = `filter[${field}]`;
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
@@ -63,14 +70,18 @@ export function buildFilter(raw: unknown, specs: FilterSpecs): Record<string, un
       const range: Record<string, unknown> = {};
       for (const [op, operand] of Object.entries(value)) {
         if (!(OPERATORS as readonly string[]).includes(op)) {
-          throw new HttpError(400, 'BAD_REQUEST', `Toán tử "${op}" không hỗ trợ, dùng: ${OPERATORS.join(', ')}`);
+          throw new HttpError(400, 'BAD_REQUEST', 'Chỉ lọc khoảng bằng gte và lte');
         }
         range[op] = parseScalar(`${path}[${op}]`, spec, operand);
       }
+      const { gte, lte } = range as { gte?: number | Date; lte?: number | Date };
+      if (Object.keys(range).length === 0 || (gte !== undefined && lte !== undefined && gte > lte)) {
+        throw invalid(path, 'Khoảng lọc không hợp lệ');
+      }
       where[field] = range;
     } else if (spec.kind === 'string') {
-      if (typeof value !== 'string' || value === '') throw invalid(path, 'Cần đúng một giá trị không rỗng');
-      where[field] = { contains: value{{#if (eq db.id "postgres")}}, mode: 'insensitive'{{/if}} };
+      const text = parseScalar(path, spec, value) as string;
+      where[field] = { contains: escapeLike(text){{#if (eq db.id "postgres")}}, mode: 'insensitive'{{/if}} };
     } else {
       where[field] = { equals: parseScalar(path, spec, value) };
     }
@@ -86,17 +97,24 @@ export interface StatsQuery {
   field?: string;
 }
 
+export function assertStatsKeys(query: object, grouped = false): void {
+  const allowed = grouped ? ['by', 'metric', 'field', 'filter'] : ['metric', 'field', 'filter'];
+  if (Object.keys(query).some((key) => !allowed.includes(key))) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Tham số thống kê không hợp lệ');
+  }
+}
+
 /** `?metric=sum&field=price`: `count` không cần field, các metric còn lại cần field kiểu number */
 export function parseStatsQuery(query: { metric?: unknown; field?: unknown }, numericFields: readonly string[]): StatsQuery {
   const { metric, field } = query;
   if (typeof metric !== 'string' || !(METRICS as readonly string[]).includes(metric)) {
     throw invalid('metric', `Giá trị hợp lệ: ${METRICS.join(', ')}`);
   }
-  if (metric === 'count') return { metric };
+  if (metric === 'count' && field === undefined) return { metric };
   if (typeof field !== 'string' || !numericFields.includes(field)) {
     throw invalid('field', numericFields.length > 0 ? `Cần field kiểu number: ${numericFields.join(', ')}` : 'Entity không có field kiểu number');
   }
-  return { metric: metric as Metric, field };
+  return metric === 'count' ? { metric } : { metric: metric as Metric, field };
 }
 
 /** Số nhóm tối đa của `/stats/group`. */

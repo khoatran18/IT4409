@@ -1,5 +1,7 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useState, type AriaAttributes, type CSSProperties } from 'react'
 import { errorMessage } from '../api/errors'
+import { isRecordId, MAX_STRING_LENGTH } from '../lib/fields'
+import { validateSearch } from '../lib/validation'
 import { findEntity } from '../lib/entities'
 
 interface Option {
@@ -7,13 +9,14 @@ interface Option {
   label: string
 }
 
-interface RefSelectProps {
+interface RefSelectProps extends AriaAttributes {
   /** Tên entity đích của quan hệ */
   entity: string
   /** Id bản ghi đang chọn, rỗng nếu chưa chọn */
   value: string
   onChange: (id: string) => void
   name?: string
+  onBlur?: () => void
 }
 
 const wrapStyle: CSSProperties = { display: 'grid', gap: 4 }
@@ -21,21 +24,25 @@ const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }
 const PAGE_SIZE = 100
 
 /** Ô chọn bản ghi liên quan: tải danh sách từ API của entity đích, hiện `displayField` làm nhãn và có ô tìm kiếm. */
-export default function RefSelect({ entity, value, onChange, name }: RefSelectProps) {
+export default function RefSelect({ entity, value, onChange, ...selectAttrs }: RefSelectProps) {
   const info = findEntity(entity)
   const [options, setOptions] = useState<Option[]>([])
   const [selected, setSelected] = useState<Option | null>(null)
   const [search, setSearch] = useState('')
+  const searchError = validateSearch(search)
+  const searchErrorId = useId()
   const [q, setQ] = useState('')
+  const ready = !searchError && q === search.trim()
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (searchError) return
     const timer = setTimeout(() => setQ(search.trim()), 250)
     return () => clearTimeout(timer)
-  }, [search])
+  }, [search, searchError])
 
   useEffect(() => {
-    if (!info) return
+    if (!info || !ready) return
     let cancelled = false
     info.api
       .list({ page: 1, pageSize: PAGE_SIZE, q: q || undefined })
@@ -50,12 +57,12 @@ export default function RefSelect({ entity, value, onChange, name }: RefSelectPr
     return () => {
       cancelled = true
     }
-  }, [info, q])
+  }, [info, q, ready])
 
   // bản ghi đang chọn có thể nằm ngoài kết quả tìm kiếm: tải riêng để vẫn hiện đúng nhãn
   const listed = options.some((option) => option.id === value)
   useEffect(() => {
-    if (!info || !value || listed) return
+    if (!info || !isRecordId(value) || listed) return
     let cancelled = false
     info.api
       .get(value)
@@ -68,14 +75,15 @@ export default function RefSelect({ entity, value, onChange, name }: RefSelectPr
     }
   }, [info, value, listed])
 
-  if (!info) return <span style={errorStyle}>Entity "{entity}" không tồn tại</span>
+  if (!info) return <span role="alert" style={errorStyle}>Nguồn lựa chọn không hợp lệ</span>
 
   const extra = value && !listed ? (selected?.id === value ? selected : { id: value, label: value }) : null
 
   return (
-    <div style={wrapStyle}>
-      <input type="search" placeholder={`Tìm ${entity}`} value={search} onChange={(e) => setSearch(e.target.value)} />
-      <select name={name} value={value} onChange={(e) => onChange(e.target.value)}>
+    <span style={wrapStyle}>
+      <input type="search" maxLength={MAX_STRING_LENGTH} aria-label={`Tìm ${entity}`} aria-invalid={Boolean(searchError)} aria-describedby={searchError ? searchErrorId : undefined} placeholder={`Tìm ${entity}`} value={search} onChange={(e) => setSearch(e.target.value)} />
+      {searchError && <span id={searchErrorId} style={errorStyle}>{searchError}</span>}
+      <select aria-label={selectAttrs.name ?? `Chọn ${entity}`} {...selectAttrs} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">-- chọn {entity} --</option>
         {extra && <option value={extra.id}>{extra.label}</option>}
         {options.map((option) => (
@@ -85,6 +93,6 @@ export default function RefSelect({ entity, value, onChange, name }: RefSelectPr
         ))}
       </select>
       {error && <span style={errorStyle}>{error}</span>}
-    </div>
+    </span>
   )
 }

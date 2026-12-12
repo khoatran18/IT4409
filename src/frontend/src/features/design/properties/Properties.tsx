@@ -1,21 +1,21 @@
 import type { ComponentNode, ProjectSchema } from '@codeflow/schema'
 import { get, missingRequired, type ComponentDef, type PropDef } from '../../../core/registry'
 import { addWorkflow, findComponent, setEvent, useSchemaStore } from '../../../core/schema-store'
+import { componentPath, useProjectFieldErrors } from '../../projects/field-errors'
 import { PropControl, type FieldProps } from './PropControl'
 
 function PropField(props: FieldProps) {
-  const { name, def, value, invalid, onChange } = props
+  const { name, def, value, invalid, error, onChange } = props
   const reset = () => onChange(undefined)
   const modified = value !== undefined && JSON.stringify(value) !== JSON.stringify(def.default)
   return (
-    <div className={invalid ? 'prop prop-invalid' : 'prop'}>
+    <div className={invalid || error ? 'prop prop-invalid' : 'prop'}>
       <label htmlFor={`prop-${name}`}>
         {name}
         {def.required && <span className="prop-required"> *</span>}
       </label>
       <PropControl {...props} />
       {def.help && <span className="hint prop-help">{def.help}</span>}
-      {invalid && <span className="prop-error">bắt buộc</span>}
       {modified && (
         <button type="button" className="prop-reset" onClick={reset}>
           Khôi phục mặc định
@@ -26,7 +26,10 @@ function PropField(props: FieldProps) {
 }
 
 function PropsForm({ node, def }: { node: ComponentNode; def: ComponentDef }) {
-  const entities = useSchemaStore((s) => s.project.entities)
+  const project = useSchemaStore((s) => s.project)
+  const { entities } = project
+  const serverError = useProjectFieldErrors()
+  const path = componentPath(project, node.id)
   const setProps = useSchemaStore((s) => s.setProps)
   const resetProps = useSchemaStore((s) => s.resetProps)
   const missing = missingRequired(node)
@@ -49,11 +52,13 @@ function PropsForm({ node, def }: { node: ComponentNode; def: ComponentDef }) {
     <PropField
       key={`${node.id}-${name}`}
       name={name}
+      componentType={node.type}
       def={propDef}
       value={node.props[name]}
       entities={entities}
       entity={entity}
       invalid={missing.includes(name)}
+      error={serverError(`${path}.props.${name}`)}
       onChange={(value) => change(name, propDef, value)}
     />
   ))

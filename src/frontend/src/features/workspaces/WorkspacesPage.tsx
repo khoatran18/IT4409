@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { useParams, Link } from 'react-router'
-import { getApiError } from '../../shared/api'
+import { getApiError, userMessage } from '../../shared/api'
 import { Alert } from '../../shared/ui/Alert'
 import { Button } from '../../shared/ui/Button'
 import { Card } from '../../shared/ui/Card'
+import { useFormErrors } from '../../shared/api/useFormErrors'
+import { FieldError } from '../../shared/ui/FieldError'
+import { emailError, nameError } from '../../shared/validation'
 import { Input } from '../../shared/ui/Input'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { useAuthStore, type Role } from '../auth'
@@ -18,6 +21,13 @@ function MemberPanel({ workspace, isAdmin }: { workspace: Workspace; isAdmin: bo
   const [error, setError] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<Role>('staff')
+  const [adding, setAdding] = useState(false)
+  const addErrors = useFormErrors()
+  const invalidEmail = emailError(email)
+  const emailIssue = (email !== '' ? invalidEmail : undefined) ?? addErrors.field('email')
+  const roleIssue = (!MEMBER_ROLES.includes(role) ? 'Chọn role trong danh sách' : undefined) ?? addErrors.field('role')
+  const addDisabled = Boolean(adding || invalidEmail || emailIssue || roleIssue)
+  const addError = addErrors.general('email', 'role')
 
   const [refresh, setRefresh] = useState(0)
   const reload = () => setRefresh((n) => n + 1)
@@ -26,19 +36,22 @@ function MemberPanel({ workspace, isAdmin }: { workspace: Workspace; isAdmin: bo
     workspacesApi
       .members(workspace.id)
       .then(setMembers)
-      .catch((err) => setError(getApiError(err).message))
+      .catch((err) => setError(userMessage(getApiError(err).message)))
   }, [workspace.id, refresh])
 
   async function handleAdd(e: FormEvent) {
     e.preventDefault()
-    if (!email.trim()) return
-    setError(null)
+    if (!isAdmin || addDisabled) return
+    addErrors.clear()
+    setAdding(true)
     try {
       await workspacesApi.addMember(workspace.id, email.trim(), role)
       setEmail('')
       reload()
     } catch (err) {
-      setError(getApiError(err).message)
+      addErrors.set(err)
+    } finally {
+      setAdding(false)
     }
   }
 
@@ -48,7 +61,7 @@ function MemberPanel({ workspace, isAdmin }: { workspace: Workspace; isAdmin: bo
       await workspacesApi.removeMember(workspace.id, member.userId)
       reload()
     } catch (err) {
-      setError(getApiError(err).message)
+      setError(userMessage(getApiError(err).message))
     }
   }
 
@@ -85,18 +98,29 @@ function MemberPanel({ workspace, isAdmin }: { workspace: Workspace; isAdmin: bo
       )}
       {isAdmin && (
         <Card className="workspace-card">
-        <form onSubmit={handleAdd} className="workspace-add">
-          <Input label="Email thành viên" name="memberEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <label className="ui-field">
-            <span>Role trong Workspace</span>
-            <select className="ui-select" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-              {MEMBER_ROLES.map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit" icon={Plus}>Thêm thành viên</Button>
-        </form>
+          <form noValidate onSubmit={handleAdd} className="workspace-add">
+            <Input label="Email thành viên" name="memberEmail" type="email" value={email} error={emailIssue}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                addErrors.clear('email')
+              }} />
+            <label className="ui-field">
+              <span>Role trong Workspace</span>
+              <select className="ui-select" value={role} aria-invalid={Boolean(roleIssue)}
+                aria-describedby={roleIssue ? 'member-role-error' : undefined}
+                onChange={(e) => {
+                  setRole(e.target.value as Role)
+                  addErrors.clear('role')
+                }}>
+                {MEMBER_ROLES.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+              <FieldError id="member-role-error" message={roleIssue} />
+            </label>
+            <Button type="submit" icon={Plus} disabled={addDisabled} title={invalidEmail ? 'Nhập email thành viên hợp lệ' : undefined}>Thêm thành viên</Button>
+          </form>
+          {addError && <Alert>{addError}</Alert>}
         </Card>
       )}
     </section>
@@ -109,6 +133,12 @@ export function WorkspacesPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
+  const [creating, setCreating] = useState(false)
+  const createErrors = useFormErrors()
+  const invalidName = nameError(name, 100, true)
+  const nameIssue = (name !== '' ? invalidName : undefined) ?? createErrors.field('name')
+  const createDisabled = Boolean(creating || invalidName || nameIssue)
+  const createError = createErrors.general('name')
 
   const [refresh, setRefresh] = useState(0)
   const reload = () => setRefresh((n) => n + 1)
@@ -117,23 +147,22 @@ export function WorkspacesPage() {
     workspacesApi
       .list()
       .then(setWorkspaces)
-      .catch((err) => setError(getApiError(err).message))
+      .catch((err) => setError(userMessage(getApiError(err).message)))
   }, [refresh])
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) {
-      setError('Nhập tên Workspace')
-      return
-    }
-    setError(null)
+    if (!isAdmin || createDisabled) return
+    createErrors.clear()
+    setCreating(true)
     try {
-      await workspacesApi.create(trimmed)
+      await workspacesApi.create(name.trim())
       setName('')
       reload()
     } catch (err) {
-      setError(getApiError(err).message)
+      createErrors.set(err)
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -144,10 +173,15 @@ export function WorkspacesPage() {
       <PageHeader title="Workspace" />
       {isAdmin && (
         <Card className="workspace-card">
-        <form onSubmit={handleCreate} className="workspace-add">
-          <Input label="Tên Workspace mới" name="workspaceName" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-          <Button type="submit" icon={Plus}>Tạo Workspace</Button>
-        </form>
+          <form noValidate onSubmit={handleCreate} className="workspace-add">
+            <Input label="Tên Workspace mới" name="workspaceName" value={name} error={nameIssue}
+              onChange={(e) => {
+                setName(e.target.value)
+                createErrors.clear('name')
+              }} />
+            <Button type="submit" icon={Plus} disabled={createDisabled} title={invalidName ? 'Nhập tên Workspace hợp lệ' : undefined}>Tạo Workspace</Button>
+          </form>
+          {createError && <Alert>{createError}</Alert>}
         </Card>
       )}
       {error && <Alert>{error}</Alert>}

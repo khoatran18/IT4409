@@ -1,0 +1,54 @@
+import { useId, useState } from 'react'
+
+export const fieldErrorStyle = { color: '#b91c1c', fontSize: 13 }
+
+/** Chặn gửi ngay khi form sai, chỉ hiện lỗi từng ô sau khi người dùng dùng ô đó. */
+export function useFormValidation(clientErrors: Record<string, string>) {
+  const id = useId()
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
+  const [message, setMessage] = useState('')
+
+  function touch(name: string) {
+    setTouched((current) => ({ ...current, [name]: true }))
+  }
+
+  function change(name: string) {
+    touch(name)
+    setServerErrors((current) => ({ ...current, [name]: '' }))
+    setMessage('')
+  }
+
+  function field(name: string) {
+    const error = (Object.hasOwn(serverErrors, name) && serverErrors[name]) ||
+      (Object.hasOwn(touched, name) && touched[name] && Object.hasOwn(clientErrors, name) && clientErrors[name]) || ''
+    const errorId = `${id}-${name}-error`
+    return {
+      error,
+      errorId,
+      input: {
+        name,
+        onBlur: () => touch(name),
+        'aria-invalid': Boolean(error),
+        'aria-describedby': error ? errorId : undefined,
+      },
+    }
+  }
+
+  function fail(errors: Record<string, string>, fallback: string, names: readonly string[]) {
+    const matches = Object.entries(errors).filter(([name]) => names.includes(name))
+    setServerErrors(Object.fromEntries(matches))
+    setMessage(matches.length === 0 || matches.length < Object.keys(errors).length ? fallback : '')
+  }
+
+  function reset() {
+    setTouched({})
+    setServerErrors({})
+    setMessage('')
+  }
+
+  return {
+    change, field, fail, message, reset, setMessage,
+    invalid: Object.values(clientErrors).some(Boolean) || Object.values(serverErrors).some(Boolean),
+  }
+}

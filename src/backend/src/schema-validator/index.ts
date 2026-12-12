@@ -1,14 +1,15 @@
 import {
   ENTITY_HOOKS,
   PAGE_EVENTS,
-  projectSchema,
+  projectDraftSchema,
+  resolveMiddleware,
   SERVER_NODE_TYPES,
   type ComponentNode,
   type Entity,
   type Field,
   type ProjectSchema,
 } from '@codeflow/schema';
-import { kebabCase } from '../generator/helpers/case';
+import { kebabCase, pascalCase } from '../generator/helpers/case';
 import {
   CHART_TYPES,
   COMPONENT_REGISTRY,
@@ -18,7 +19,23 @@ import {
   STAT_METRICS,
   SYSTEM_FIELDS,
 } from './component-registry';
-import { checkDbLimits } from './db-limits';
+import {
+  acceptsFieldText,
+  entityRoutes,
+  isValidIsoDate,
+  isPageRoute,
+  LIMITS,
+  normalizeRoute,
+  RESERVED_ROUTES,
+  SCHEMA_BUDGET,
+} from './db-limits';
+import { checkDraft, sessionSeconds } from './draft-checks';
+import { checkSchemaBudget } from './schema-budget';
+import { unreachableWorkflowNodes } from './workflow-graph';
+import {
+  checkGeneratedNames,
+  checkRequiredRelations,
+} from './generated-checks';
 import { checkWorkflowNodes } from './workflow-checks';
 
 export type IssueCode = 'REQUIRED' | 'UNKNOWN_REF' | 'DUPLICATE' | 'INVALID';
@@ -63,26 +80,70 @@ class Collector {
 export function parseProject(
   input: unknown,
 ): { schema: ProjectSchema } | { errors: SchemaIssue[] } {
-  const result = projectSchema.safeParse(input);
+  const issue = checkSchemaBudget(input);
+  if (issue) return { errors: [issue] };
+  const result = projectDraftSchema.safeParse(input, { reportInput: true });
   if (result.success) return { schema: result.data };
   return {
-    errors: result.error.issues.map((issue) => ({
-      path: joinPath(issue.path),
-      code: issue.code === 'invalid_type' ? 'REQUIRED' : 'INVALID',
-      message: issue.message,
-    })),
+    errors: result.error.issues.flatMap<SchemaIssue>((issue) => {
+      if (issue.code === 'unrecognized_keys')
+        return issue.keys.map((key) => ({
+          path: joinPath([...issue.path, key]),
+          code: 'INVALID',
+          message: 'Thuộc tính này không được hỗ trợ',
+        }));
+      const missing =
+        issue.code === 'invalid_type' && issue.input === undefined;
+      return [
+        {
+          path: joinPath(issue.path),
+          code: missing ? 'REQUIRED' : 'INVALID',
+          message: missing
+            ? 'Chưa điền thông tin'
+            : zodMessage(issue.code, issue.message),
+        },
+      ];
+    }),
   };
 }
 
-/** Kiểm tra nghiệp vụ trên schema đã qua Zod. */
+function zodMessage(code: string, message: string): string {
+  if (code === 'invalid_type' || code === 'invalid_union')
+    return 'Dữ liệu sai kiểu';
+  if (code === 'invalid_value') return 'Giá trị này không được hỗ trợ';
+  if (code === 'too_small') return 'Giá trị quá nhỏ hoặc chưa được điền';
+  if (code === 'too_big') return 'Giá trị vượt giới hạn';
+  if (code === 'invalid_format' && !message.startsWith('Invalid'))
+    return message;
+  return 'Giá trị sai định dạng';
+}
+
+export function validateDraft(
+  input: unknown,
+): { schema: ProjectSchema } | { errors: SchemaIssue[] } {
+  const parsed = parseProject(input);
+  if ('errors' in parsed) return parsed;
+  const errors = checkDraft(parsed.schema);
+  return errors.length ? { errors } : parsed;
+}
+
+/** Kiểm tra đầy đủ trước khi sinh ứng dụng. */
 export function checkProject(schema: ProjectSchema): ValidationReport {
+  const { valid, errors, warnings } = validateProject(schema);
+  return { valid, errors, warnings };
+}
+
+function checkParsedProject(schema: ProjectSchema): ValidationReport {
   const out = new Collector();
 
-  if (!kebabCase(schema.meta.name)) {
+  if (
+    schema.meta.name.length <= LIMITS.projectName &&
+    !usableProjectSlug(schema.meta.name)
+  ) {
     out.error(
       'meta.name',
       'INVALID',
-      'Tên project cần có ít nhất một chữ hoặc số',
+      'Tên dự án cần có chữ và dùng được làm tên ứng dụng',
     );
   }
 
@@ -93,11 +154,23 @@ export function checkProject(schema: ProjectSchema): ValidationReport {
   checkDatabase(schema, out);
   checkPermissions(schema, roles, out);
   checkPages(schema, roles, out);
-  checkWorkflows(schema, out);
   checkHooks(schema, out);
+  checkWorkflows(schema, out);
   checkMiddleware(schema, out);
-  for (const issue of checkDbLimits(schema)) {
-    out.error(issue.path, issue.code, issue.message);
+  checkGeneratedNames(schema, out);
+  checkRequiredRelations(schema, out);
+  if (!schema.entities.length && !schema.pages.length)
+    out.warn(
+      'pages',
+      'REQUIRED',
+      'Thêm trang hoặc bảng dữ liệu để có nội dung khi mở ứng dụng',
+    );
+  const existing = new Set(
+    out.errors.map(({ path, code }) => `${path}:${code}`),
+  );
+  for (const issue of checkDraft(schema)) {
+    if (!existing.has(`${issue.path}:${issue.code}`))
+      out.error(issue.path, issue.code, issue.message);
   }
 
   return {
@@ -105,6 +178,14 @@ export function checkProject(schema: ProjectSchema): ValidationReport {
     errors: out.errors,
     warnings: out.warnings,
   };
+}
+
+function usableProjectSlug(name: string): boolean {
+  const slug = kebabCase(name);
+  // Compose đọc tên ở dạng YAML trước khi kiểm tra định dạng tên ứng dụng.
+  const yamlScalar =
+    /^(?:[0-9]+(?:e-?[0-9]+)?|0x[0-9a-f]+|0o[0-7]+|0b[01]+|true|false|null)$/;
+  return slug !== '' && !yamlScalar.test(slug);
 }
 
 function checkRoles(schema: ProjectSchema, out: Collector) {
@@ -127,7 +208,10 @@ function checkEntities(entities: Entity[], out: Collector) {
   const seen = new Map<string, string>();
   entities.forEach((entity, i) => {
     const base = `entities[${i}]`;
-    const key = kebabCase(entity.name);
+    const key =
+      entity.name.length <= LIMITS.identifier
+        ? kebabCase(entity.name)
+        : entity.name;
     if (seen.has(key)) {
       out.error(
         `${base}.name`,
@@ -202,7 +286,10 @@ function checkRelations(entities: Entity[], out: Collector) {
         return;
       }
       const target = field.entity;
-      if (target === undefined) return;
+      if (!target) {
+        out.error(`${path}.entity`, 'REQUIRED', 'Chọn bảng được liên kết');
+        return;
+      }
       if ((RESERVED_ENTITY_NAMES as readonly string[]).includes(target)) {
         out.error(
           `${path}.entity`,
@@ -267,6 +354,27 @@ function checkField(field: Field, path: string, out: Collector) {
       `Field "${field.name}" do hệ thống quản lý, hãy đổi tên`,
     );
   }
+
+  if (
+    field.type === 'date' &&
+    typeof field.default === 'string' &&
+    isValidIsoDate(field.default)
+  )
+    out.error(
+      `${path}.default`,
+      'INVALID',
+      'Ứng dụng chưa hỗ trợ ngày mặc định. Hãy bỏ giá trị này',
+    );
+  if (
+    field.required &&
+    (field.type === 'string' || field.type === 'text') &&
+    field.default === ''
+  )
+    out.error(
+      `${path}.default`,
+      'INVALID',
+      'Giá trị mặc định của trường bắt buộc không được để trống',
+    );
 
   if (field.type === 'enum') {
     const options = field.options ?? [];
@@ -341,6 +449,12 @@ function checkPermissions(
       );
       continue;
     }
+    if (byRole.admin !== undefined && byRole.admin !== 'CRUD')
+      out.error(
+        `permissions.${entity}.admin`,
+        'INVALID',
+        'Quản trị viên luôn có đủ quyền',
+      );
     for (const role of Object.keys(byRole)) {
       if (!roles.has(role)) {
         out.error(
@@ -365,9 +479,24 @@ function checkPages(schema: ProjectSchema, roles: Set<string>, out: Collector) {
     if (pageIds.has(page.id))
       out.error(`${base}.id`, 'DUPLICATE', `Page id "${page.id}" bị trùng`);
     pageIds.add(page.id);
-    if (routes.has(page.route))
+    const normalizedRoute = normalizeRoute(page.route);
+    if (routes.has(normalizedRoute))
       out.error(`${base}.route`, 'DUPLICATE', `Route "${page.route}" bị trùng`);
-    routes.add(page.route);
+    routes.add(normalizedRoute);
+    if (
+      page.route.length <= LIMITS.pageRoute &&
+      page.id.length <= SCHEMA_BUDGET.id
+    ) {
+      const pageName = pascalCase(page.route) || pascalCase(page.id);
+      if (/^[0-9]/.test(pageName))
+        out.error(`${base}.route`, 'INVALID', 'Đặt đường dẫn bắt đầu bằng chữ');
+    }
+    if (i === 0 && page.route.split('/').some((part) => part.startsWith(':')))
+      out.error(
+        `${base}.route`,
+        'REQUIRED',
+        'Đặt một trang có đường dẫn cố định ở đầu danh sách',
+      );
     page.requireRole.forEach((role, k) => {
       if (!roles.has(role)) {
         out.error(
@@ -391,6 +520,12 @@ function checkPages(schema: ProjectSchema, roles: Set<string>, out: Collector) {
           'INVALID',
           `Sự kiện trang "${event}" không được hỗ trợ, dùng: ${PAGE_EVENTS.join(', ')}`,
         );
+      } else if (!workflowId) {
+        out.error(
+          `${base}.events.${event}`,
+          'REQUIRED',
+          'Chọn quy trình cho sự kiện',
+        );
       } else if (!workflowIds.has(workflowId)) {
         out.error(
           `${base}.events.${event}`,
@@ -399,7 +534,13 @@ function checkPages(schema: ProjectSchema, roles: Set<string>, out: Collector) {
         );
       }
     }
-    const ctx: ComponentContext = { entities, workflowIds, componentIds, out };
+    const ctx: ComponentContext = {
+      entities,
+      workflowIds,
+      componentIds,
+      out,
+      route: page.route,
+    };
     page.components.forEach((node, k) =>
       checkComponent(node, `${base}.components[${k}]`, ctx),
     );
@@ -411,7 +552,11 @@ interface ComponentContext {
   workflowIds: Set<string>;
   componentIds: Set<string>;
   out: Collector;
+  route: string;
 }
+
+const describeValue = (value: unknown): string =>
+  typeof value === 'string' ? value : 'không hợp lệ';
 
 function isBlank(value: unknown): boolean {
   if (value === undefined || value === null) return true;
@@ -431,7 +576,9 @@ function checkComponent(
   }
   ctx.componentIds.add(node.id);
 
-  const rule = COMPONENT_REGISTRY[node.type];
+  const rule = Object.hasOwn(COMPONENT_REGISTRY, node.type)
+    ? COMPONENT_REGISTRY[node.type]
+    : undefined;
   if (!rule) {
     out.error(
       `${path}.type`,
@@ -455,6 +602,26 @@ function checkComponent(
         `${node.type} cần một trong: ${rule.oneOf.join(', ')}`,
       );
     }
+    if (
+      node.type === 'Select' &&
+      !isBlank(node.props.options) &&
+      !isBlank(node.props.entity)
+    )
+      out.error(
+        `${path}.props.options`,
+        'INVALID',
+        'Chọn danh sách hoặc bảng dữ liệu',
+      );
+    if (
+      node.type === 'Form' &&
+      node.props.mode === 'edit' &&
+      !ctx.route.split('/').includes(':id')
+    )
+      out.error(
+        `${path}.props.mode`,
+        'INVALID',
+        'Trang chứa biểu mẫu sửa cần có :id trong đường dẫn',
+      );
     for (const prop of rule.entityProps ?? []) {
       const value = node.props[prop];
       if (isBlank(value)) continue;
@@ -462,7 +629,7 @@ function checkComponent(
         out.error(
           `${path}.props.${prop}`,
           'UNKNOWN_REF',
-          `Entity "${String(value)}" không tồn tại`,
+          `Entity "${describeValue(value)}" không tồn tại`,
         );
       }
     }
@@ -475,7 +642,13 @@ function checkComponent(
   }
 
   for (const [event, workflowId] of Object.entries(node.events ?? {})) {
-    if (!ctx.workflowIds.has(workflowId)) {
+    if (!workflowId) {
+      out.error(
+        `${path}.events.${event}`,
+        'REQUIRED',
+        'Chọn quy trình cho sự kiện',
+      );
+    } else if (!ctx.workflowIds.has(workflowId)) {
       out.error(
         `${path}.events.${event}`,
         'UNKNOWN_REF',
@@ -507,7 +680,7 @@ function checkColumns(
       ctx.out.error(
         `${path}.props.columns[${i}]`,
         'UNKNOWN_REF',
-        `Field "${String(column)}" không có trong ${entityName}`,
+        `Field "${describeValue(column)}" không có trong ${entityName}`,
       );
     }
   });
@@ -551,7 +724,7 @@ function checkTableFilters(
       ctx.out.error(
         at,
         'UNKNOWN_REF',
-        `Field "${String(name)}" không có trong ${entity.name}`,
+        `Field "${describeValue(name)}" không có trong ${entity.name}`,
       );
     } else if (seen.has(name)) {
       ctx.out.error(
@@ -560,7 +733,7 @@ function checkTableFilters(
         `Field "${name}" bị lặp trong filterFields`,
       );
     }
-    seen.add(String(name));
+    seen.add(describeValue(name));
   });
 }
 
@@ -601,7 +774,7 @@ function checkStat(node: ComponentNode, path: string, ctx: ComponentContext) {
       out.error(
         `${path}.props.field`,
         'INVALID',
-        `Field "${String(field)}" không phải kiểu number của ${entity.name}`,
+        `Field "${describeValue(field)}" không phải kiểu number của ${entity.name}`,
       );
     }
   }
@@ -621,13 +794,20 @@ function checkStat(node: ComponentNode, path: string, ctx: ComponentContext) {
       out.error(
         `${path}.props.filterField`,
         'UNKNOWN_REF',
-        `Field "${String(filterField)}" không có trong ${entity.name}`,
+        `Field "${describeValue(filterField)}" không có trong ${entity.name}`,
       );
-    } else if (type === 'number' && Number.isNaN(Number(filterValue))) {
+    } else if (
+      typeof filterValue === 'string' &&
+      !acceptsFieldText(
+        type,
+        filterValue,
+        entity.fields.find((f) => f.name === filterField)?.options,
+      )
+    ) {
       out.error(
         `${path}.props.filterValue`,
         'INVALID',
-        `Giá trị lọc "${String(filterValue)}" không phải số`,
+        'Nhập giá trị lọc phù hợp với trường đã chọn',
       );
     }
   }
@@ -661,7 +841,7 @@ function checkChart(node: ComponentNode, path: string, ctx: ComponentContext) {
     out.error(
       `${path}.props.groupBy`,
       'UNKNOWN_REF',
-      `Field "${String(groupBy)}" không có trong ${entity.name}`,
+      `Field "${describeValue(groupBy)}" không có trong ${entity.name}`,
     );
   } else if (!(GROUPABLE_TYPES as readonly string[]).includes(by.type)) {
     out.error(
@@ -674,8 +854,43 @@ function checkChart(node: ComponentNode, path: string, ctx: ComponentContext) {
 
 function checkWorkflows(schema: ProjectSchema, out: Collector) {
   const ids = new Set<string>();
+  const hooks = new Set(
+    schema.entities.flatMap((entity) => Object.values(entity.hooks ?? {})),
+  );
+  const used = clientWorkflowIds(schema);
+  const routes = [
+    ...schema.pages.map(({ route }) => route),
+    ...schema.entities.flatMap(({ name }) => entityRoutes(name)),
+    ...RESERVED_ROUTES.filter(
+      (route) => route !== '/register' || schema.auth.allowSelfRegister,
+    ),
+  ];
+  const validRoutes = routes.filter(isPageRoute);
+  const exactTargets = new Set(
+    validRoutes
+      .filter((route) => !route.split('/').some((part) => part.startsWith(':')))
+      .map((route) => route.toLowerCase()),
+  );
+  if (schema.pages.length || schema.entities.length) exactTargets.add('/');
+  const parameterTargets = validRoutes
+    .filter((route) => route.split('/').some((part) => part.startsWith(':')))
+    .map(
+      (route) =>
+        new RegExp(
+          '^' +
+            route
+              .split('/')
+              .map((part) =>
+                part.startsWith(':') ? '[^/]+' : part.replaceAll('.', '\\.'),
+              )
+              .join('/') +
+            '$',
+          'i',
+        ),
+    );
   schema.workflows.forEach((workflow, i) => {
     const base = `workflows[${i}]`;
+    const before = out.errors.length;
     if (ids.has(workflow.id))
       out.error(
         `${base}.id`,
@@ -706,6 +921,45 @@ function checkWorkflows(schema: ProjectSchema, out: Collector) {
       }
     });
     checkWorkflowNodes(workflow, base, schema, out);
+    if (used.has(workflow.id) || hooks.has(workflow.id)) {
+      if (!workflow.nodes.length)
+        out.error(
+          `${base}.nodes`,
+          'REQUIRED',
+          'Thêm ít nhất một bước cho quy trình đang dùng',
+        );
+    } else {
+      out.warn(base, 'REQUIRED', 'Quy trình chưa được dùng');
+    }
+    if (
+      before !== out.errors.length ||
+      workflow.nodes.length > SCHEMA_BUDGET.nodes ||
+      out.errors.some(({ path }) => path.startsWith(`${base}.`))
+    )
+      return;
+
+    for (const nodeIndex of unreachableWorkflowNodes(workflow))
+      out.warn(
+        `${base}.nodes[${nodeIndex}]`,
+        'REQUIRED',
+        'Bước chưa nối với điểm bắt đầu và sẽ không chạy',
+      );
+    if (hooks.has(workflow.id)) return;
+    for (const [j, node] of workflow.nodes.entries()) {
+      if (node.type !== 'navigate') continue;
+      const path = `${base}.nodes[${j}].config.to`;
+      const to = node.config.to;
+      if (typeof to !== 'string' || !to)
+        out.error(path, 'REQUIRED', 'Chọn trang cần mở');
+      else if (
+        to.includes(':') ||
+        !(
+          exactTargets.has(to.toLowerCase()) ||
+          parameterTargets.some((pattern) => pattern.test(to))
+        )
+      )
+        out.error(path, 'UNKNOWN_REF', 'Đường dẫn này không mở được trang nào');
+    }
   });
 }
 
@@ -742,6 +996,10 @@ function checkHooks(schema: ProjectSchema, out: Collector) {
         );
         continue;
       }
+      if (!workflowId) {
+        out.error(at, 'REQUIRED', 'Chọn quy trình chạy sau thao tác');
+        continue;
+      }
       const found = workflows.get(workflowId);
       if (!found) {
         out.error(at, 'UNKNOWN_REF', `Workflow "${workflowId}" không tồn tại`);
@@ -776,10 +1034,19 @@ export function validateProject(
   const parsed = parseProject(input);
   if ('errors' in parsed)
     return { valid: false, errors: parsed.errors, warnings: [] };
-  return { ...checkProject(parsed.schema), schema: parsed.schema };
+  return { ...checkParsedProject(parsed.schema), schema: parsed.schema };
 }
 
 function checkMiddleware(schema: ProjectSchema, out: Collector) {
+  const { session } = resolveMiddleware(schema.middleware);
+  const access = sessionSeconds(session.accessTtl);
+  const refresh = sessionSeconds(session.refreshTtl);
+  if (access !== undefined && refresh !== undefined && refresh <= access)
+    out.error(
+      'middleware.session.refreshTtl',
+      'INVALID',
+      'Thời hạn làm mới phải dài hơn thời hạn đăng nhập',
+    );
   const cors = schema.middleware?.cors;
   if (!cors?.enabled) return;
   const origins = cors.origins ?? [];

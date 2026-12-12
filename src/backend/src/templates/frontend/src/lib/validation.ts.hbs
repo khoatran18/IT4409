@@ -1,0 +1,44 @@
+import { hasControlCharacters, MAX_STRING_LENGTH } from './fields'
+
+export const MAX_EMAIL_LENGTH = 254
+export const INVALID_FORM_MESSAGE = 'Kiểm tra các ô bắt buộc hoặc đang báo lỗi.'
+
+// Dùng cùng định dạng email với Zod của máy chủ.
+const EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/
+const encoder = new TextEncoder()
+
+export function validateEmail(value: string): string {
+  if (hasControlCharacters(value)) return 'Email có ký tự không hợp lệ'
+  if (value.length > MAX_EMAIL_LENGTH) return `Email tối đa ${MAX_EMAIL_LENGTH} ký tự`
+  if (!value.trim()) return 'Nhập email'
+  return EMAIL.test(value.trim()) ? '' : 'Email không đúng định dạng'
+}
+
+export function validatePassword(value: string): string {
+  const bytes = encoder.encode(value).length
+  if (hasControlCharacters(value)) return 'Mật khẩu có ký tự không hợp lệ'
+  if (bytes < 8) return 'Mật khẩu cần ít nhất 8 byte'
+  if (bytes > 72) return 'Mật khẩu tối đa 72 byte'
+  return ''
+}
+
+export function validateConfirmation(value: string, password: string): string {
+  return value === '' ? 'Nhập lại mật khẩu' : value === password ? '' : 'Mật khẩu nhập lại không khớp'
+}
+
+export function validateRole(value: string, roles: readonly string[]): string {
+  return roles.includes(value) ? '' : 'Vai trò không hợp lệ'
+}
+
+export function validateSearch(value: string): string {
+  if (hasControlCharacters(value)) return 'Có ký tự không hợp lệ'
+  return value.length > MAX_STRING_LENGTH ? `Tối đa ${MAX_STRING_LENGTH} ký tự` : ''
+}
+
+// Danh sách API chỉ chấp nhận các giới hạn này.
+export const MAX_PAGE = 10000
+export const MAX_PAGE_SIZE = 100
+
+export function lastPage(total: number, pageSize: number): number {
+  return Math.min(MAX_PAGE, Math.max(1, Math.ceil(total / pageSize)))
+}

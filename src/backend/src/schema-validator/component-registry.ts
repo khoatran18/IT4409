@@ -1,7 +1,7 @@
 export interface ComponentRule {
   /** Prop bắt buộc: phải có và không rỗng */
   required?: string[];
-  /** Cần ít nhất một trong các prop này */
+  /** Chỉ được chọn một trong các prop này */
   oneOf?: string[];
   /** Prop trỏ tới tên entity */
   entityProps?: string[];
@@ -17,7 +17,6 @@ export const COMPONENT_REGISTRY: Record<string, ComponentRule> = {
   Input: { defaults: { type: 'text' } },
   Select: { oneOf: ['options', 'entity'], entityProps: ['entity'] },
   Checkbox: {},
-  DatePicker: {},
   Form: {
     required: ['entity'],
     entityProps: ['entity'],
@@ -43,14 +42,9 @@ export const COMPONENT_REGISTRY: Record<string, ComponentRule> = {
     defaults: { direction: 'column', gap: 16, align: 'stretch', wrap: false },
   },
   Grid: { defaults: { columns: 2, gap: 16, align: 'stretch' } },
-  Modal: {},
 };
 
-/** Phép thống kê của `Stat` và `Chart`, khớp `metric` của API `/stats` và `/stats/group` */
-export const STAT_METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const;
-
-/** Kiểu biểu đồ của `Chart` */
-export const CHART_TYPES = ['bar', 'pie', 'line'] as const;
+export { CHART_TYPES, STAT_METRICS } from '@codeflow/schema';
 
 /** Kiểu field gom nhóm được cho `Chart` (field date được gom theo tháng) */
 export const GROUPABLE_TYPES = [

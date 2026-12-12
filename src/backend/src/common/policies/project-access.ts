@@ -16,6 +16,8 @@ export function effectiveAccess(
   grant?: AccessLevel | null,
 ): AccessLevel | null {
   if (user.role === 'admin' || project.ownerId === user.id) return 'edit';
+  // Grant sửa cũ phải hạ về xem khi tài khoản không còn là staff.
+  if (user.role === 'user' && grant === 'edit') return 'view';
   return grant ?? null;
 }
 

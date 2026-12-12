@@ -1,32 +1,30 @@
 import { z } from 'zod';
+import { isSafeText } from '../../lib/input';
 
-export const emailSchema = z.string().trim().toLowerCase().pipe(z.email('Email không đúng định dạng'));
+export const emailSchema = z.string().max(254, 'Email tối đa 254 ký tự').refine(isSafeText)
+  .transform((value) => value.trim().toLowerCase()).pipe(z.email('Email không đúng định dạng'));
 
-// bcrypt chỉ dùng 72 byte đầu của mật khẩu
-export const passwordSchema = z
-  .string()
-  .min(8, 'Mật khẩu cần ít nhất 8 ký tự')
-  .max(72, 'Mật khẩu tối đa 72 ký tự');
+// bcrypt chỉ dùng 72 byte đầu; không cắt hoặc sửa mật khẩu trước khi so khớp.
+export const passwordSchema = z.string().min(1, 'Nhập mật khẩu')
+  .refine(isSafeText, 'Mật khẩu chứa ký tự không hợp lệ')
+  .refine((value) => Buffer.byteLength(value) <= 72, 'Mật khẩu tối đa 72 byte')
+  .refine((value) => Buffer.byteLength(value) >= 8, 'Mật khẩu cần ít nhất 8 byte');
 
-export const loginSchema = z.object({
-  email: emailSchema,
-  password: z.string().min(1),
-});
-
-export const registerSchema = z.object({
+export const loginSchema = z.strictObject({
   email: emailSchema,
   password: passwordSchema,
 });
 
-export const refreshSchema = z.object({
-  refreshToken: z.string().min(1),
+export const registerSchema = z.strictObject({
+  email: emailSchema,
+  password: passwordSchema,
 });
 
-export const logoutSchema = z.object({
-  refreshToken: z.string().min(1).optional(),
-});
+export const refreshTokenSchema = z.string().length(43).regex(/^[A-Za-z0-9_-]+$/);
 
-export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1),
+export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(256) });
+export const logoutSchema = z.strictObject({ refreshToken: refreshTokenSchema.optional() });
+export const changePasswordSchema = z.strictObject({
+  currentPassword: passwordSchema,
   newPassword: passwordSchema,
 });

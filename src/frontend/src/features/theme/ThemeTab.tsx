@@ -12,15 +12,21 @@ import {
   updateProject,
   useSchemaStore,
 } from '../../core/schema-store'
+import { FieldError } from '../../shared/ui/FieldError'
+import { useProjectFieldErrors } from '../projects/field-errors'
 import { Button } from '../../shared/ui/Button'
 import './ThemeTab.css'
 
 export function ThemeTab() {
   const project = useSchemaStore((s) => s.project)
   const theme = themeOf(project)
+  const serverError = useProjectFieldErrors()
   const [draft, setDraft] = useState<string | null>(null)
   const text = draft ?? theme.accent
-  const invalid = draft !== null && !isValidAccent(draft)
+  const accentError = draft !== null && !isValidAccent(draft)
+    ? 'Dạng #rrggbb, ví dụ #2563eb'
+    : serverError('theme.accent')
+  const radiusError = serverError('theme.radius')
 
   function typeAccent(value: string) {
     const next = value.startsWith('#') ? value : `#${value}`
@@ -70,14 +76,14 @@ export function ThemeTab() {
             Mã màu
             <input
               aria-label="Mã màu nhấn"
-              aria-invalid={invalid}
+              aria-invalid={Boolean(accentError)}
               value={text}
-              maxLength={7}
+              aria-describedby={accentError ? 'theme-accent-error' : undefined}
               onChange={(e) => typeAccent(e.target.value)}
               onBlur={() => setDraft(null)}
             />
           </label>
-          {invalid && <span className="theme-error">Dạng #rrggbb, ví dụ #2563eb</span>}
+          <FieldError className="theme-error" id="theme-accent-error" message={accentError} />
         </div>
       </section>
 
@@ -87,12 +93,15 @@ export function ThemeTab() {
           <input
             type="range"
             aria-label="Độ bo góc"
+            aria-invalid={Boolean(radiusError)}
+            aria-describedby={radiusError ? 'theme-radius-error' : undefined}
             min={RADIUS_RANGE.min}
             max={RADIUS_RANGE.max}
             value={theme.radius}
             onChange={(e) => updateProject((p) => setThemeRadius(p, Number(e.target.value)))}
           />
           <span>{theme.radius}px</span>
+          <FieldError id="theme-radius-error" message={radiusError} />
         </label>
       </section>
 

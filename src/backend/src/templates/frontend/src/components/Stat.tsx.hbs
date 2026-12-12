@@ -1,8 +1,9 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { errorMessage } from '../api/errors'
 import { findEntity } from '../lib/entities'
 import { singleFilter } from '../lib/filters'
-import { oneOf, str, type Props } from '../runtime/props'
+import InvalidComponent from './InvalidComponent'
+import { hasInvalidOptions, hasInvalidStrings, oneOf, str, type Props } from '../runtime/props'
 
 const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const
 
@@ -12,23 +13,32 @@ const valueStyle: CSSProperties = { fontSize: 28, fontWeight: 600 }
 const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }
 
 /** Thẻ thống kê: gọi `/<entity>/stats` với metric, field và (tùy chọn) một điều kiện lọc. */
-export default function Stat({ props }: { props: Props }) {
-  const info = findEntity(str(props.entity))
-  const metric = oneOf(props.metric, METRICS, 'count')
-  const field = str(props.field)
-  const filterField = str(props.filterField)
-  const filterValue = str(props.filterValue)
+export default function Stat({ props }: { props?: Props | null }) {
+  const info = findEntity(str(props?.entity))
+  const metric = oneOf(props?.metric, METRICS, 'count')
+  const field = str(props?.field)
+  const filterField = str(props?.filterField)
+  const filterValue = str(props?.filterValue)
   const [value, setValue] = useState<number | null | undefined>(undefined)
   const [error, setError] = useState('')
 
+  const invalid = hasInvalidOptions(props?.metric, METRICS) ||
+    hasInvalidStrings(props?.entity, props?.field, props?.filterField, props?.filterValue, props?.label) ||
+    (metric !== 'count' && !info?.fields.some((item) => item.name === field && item.type === 'number'))
+  const filter = useMemo(
+    () => info ? singleFilter(info.fields, filterField, filterValue) : undefined,
+    [info, filterField, filterValue],
+  )
+  const invalidFilter = Boolean(filterField || filterValue) && !filter
+
   useEffect(() => {
-    if (!info) return
+    if (!info || invalid || invalidFilter) return
     let cancelled = false
     info.api
       .stats({
         metric,
         field: metric === 'count' ? undefined : field,
-        filter: singleFilter(info.fields, filterField, filterValue),
+        filter,
       })
       .then((result) => {
         if (!cancelled) setValue(result)
@@ -39,13 +49,13 @@ export default function Stat({ props }: { props: Props }) {
     return () => {
       cancelled = true
     }
-  }, [info, metric, field, filterField, filterValue])
+  }, [info, metric, field, filter, invalid, invalidFilter])
 
-  if (!info) return <p style={errorStyle}>Stat: entity "{str(props.entity)}" không tồn tại</p>
+  if (!info || invalid || invalidFilter) return <InvalidComponent name="Thống kê" />
   const shown = value === undefined ? '...' : value === null ? '-' : new Intl.NumberFormat('vi-VN').format(value)
   return (
     <div style={cardStyle}>
-      <div style={labelStyle}>{str(props.label, metric === 'count' ? `Số ${info.name}` : `${metric} ${field}`)}</div>
+      <div style={labelStyle}>{str(props?.label, metric === 'count' ? `Số ${info.name}` : `${metric} ${field}`)}</div>
       <div style={valueStyle}>{error ? '!' : shown}</div>
       {error && <div role="alert" style={errorStyle}>{error}</div>}
     </div>

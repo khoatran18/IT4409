@@ -5,8 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { roleRank } from '../../common/policies/project-access';
-import type { AuthUser, Role } from '../../common/types';
+import type { AuthUser } from '../../common/types';
+import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { lockUsers } from '../users/users.service';
 import type { AddMemberDto } from './dto/workspace.dto';
 
 const MEMBER_SELECT = {
@@ -31,12 +33,15 @@ export class WorkspacesService {
   }
 
   create(user: AuthUser, name: string) {
-    return this.prisma.workspace.create({
-      data: {
-        name,
-        createdBy: user.id,
-        members: { create: { userId: user.id, role: user.role } },
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockAdmin(tx, user.id);
+      return tx.workspace.create({
+        data: {
+          name,
+          createdBy: user.id,
+          members: { create: { userId: user.id, role: 'admin' } },
+        },
+      });
     });
   }
 
@@ -50,43 +55,73 @@ export class WorkspacesService {
     return members.map(({ user: u, ...m }) => ({ ...m, email: u.email }));
   }
 
-  async addMember(workspaceId: string, dto: AddMemberDto) {
-    await this.assertExists(workspaceId);
-    const target = await this.prisma.user.findFirst({
-      where: dto.userId ? { id: dto.userId } : { email: dto.email },
-    });
-    if (!target) throw new NotFoundException('Không tìm thấy người dùng');
+  async addMember(actor: AuthUser, workspaceId: string, dto: AddMemberDto) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertExists(workspaceId, tx);
+      const target = await tx.user.findUnique({
+        where: dto.userId ? { id: dto.userId } : { email: dto.email },
+        select: { id: true },
+      });
+      const targetRole = await this.lockAdmin(tx, actor.id, target?.id);
+      if (!target || !targetRole)
+        throw new NotFoundException('Không tìm thấy người dùng');
 
-    // role trong workspace không được cao hơn role tài khoản
-    const role: Role = dto.role ?? target.role;
-    if (roleRank(role) > roleRank(target.role)) {
-      throw new ForbiddenException(
-        'Role trong workspace không được cao hơn role tài khoản',
-      );
+      // Kiểm tra role dưới khóa để không cấp quá quyền khi tài khoản đang bị hạ role.
+      const role = dto.role ?? targetRole;
+      if (roleRank(role) > roleRank(targetRole)) {
+        throw new ForbiddenException(
+          'Role trong workspace không được cao hơn role tài khoản',
+        );
+      }
+      const exists = await tx.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId: target.id } },
+      });
+      if (exists)
+        throw new ConflictException('Người dùng đã ở trong workspace');
+
+      const member = await tx.workspaceMember.create({
+        data: { workspaceId, userId: target.id, role },
+        select: MEMBER_SELECT,
+      });
+      const {
+        user: { email },
+        ...rest
+      } = member;
+      return { ...rest, email };
+    });
+  }
+
+  async removeMember(actor: AuthUser, workspaceId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockAdmin(tx, actor.id);
+      const result = await tx.workspaceMember.deleteMany({
+        where: { workspaceId, userId },
+      });
+      if (result.count === 0)
+        throw new NotFoundException('Không có thành viên này');
+    });
+  }
+
+  private async lockAdmin(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    targetId?: string,
+  ) {
+    const locked = await lockUsers(
+      tx,
+      targetId ? [actorId, targetId] : [actorId],
+    );
+    if (locked.find((user) => user.id === actorId)?.role !== 'admin') {
+      throw new ForbiddenException('Không đủ quyền quản trị');
     }
-    const exists = await this.prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId: target.id } },
-    });
-    if (exists) throw new ConflictException('Người dùng đã ở trong workspace');
-
-    const member = await this.prisma.workspaceMember.create({
-      data: { workspaceId, userId: target.id, role },
-      select: MEMBER_SELECT,
-    });
-    const { user: u, ...rest } = member;
-    return { ...rest, email: u.email };
+    return locked.find((user) => user.id === targetId)?.role;
   }
 
-  async removeMember(workspaceId: string, userId: string) {
-    const result = await this.prisma.workspaceMember.deleteMany({
-      where: { workspaceId, userId },
-    });
-    if (result.count === 0)
-      throw new NotFoundException('Không có thành viên này');
-  }
-
-  private async assertExists(workspaceId: string) {
-    const found = await this.prisma.workspace.count({
+  private async assertExists(
+    workspaceId: string,
+    tx: Prisma.TransactionClient = this.prisma,
+  ) {
+    const found = await tx.workspace.count({
       where: { id: workspaceId },
     });
     if (!found) throw new NotFoundException('Không tìm thấy workspace');

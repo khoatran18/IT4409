@@ -136,6 +136,7 @@ describe('validateProject', () => {
       { path: 'pages[0].components[5].props.options', code: 'REQUIRED' },
       { path: 'pages[0].components[6].children[0].id', code: 'DUPLICATE' },
       { path: 'pages[0].components[6].events.onClick', code: 'UNKNOWN_REF' },
+      { path: 'pages[0].components[6].events.onClick', code: 'INVALID' },
     ]);
   });
 
@@ -264,11 +265,13 @@ describe('quan hệ ref', () => {
 });
 
 describe('giới hạn theo database', () => {
-  it('MySQL không cho unique trên field text, Postgres cho phép', () => {
+  it('không cho unique trên field text (vượt giới hạn chỉ mục của cả Postgres lẫn MySQL)', () => {
     const schema = clone(inventorySample);
     schema.entities[0].fields.find((f) => f.name === 'description')!.unique =
       true;
-    expect(errorsOf(schema)).toEqual([]);
+    expectErrors(schema, [
+      { path: 'entities[0].fields[2].unique', code: 'INVALID' },
+    ]);
     schema.meta.database = 'mysql';
     expectErrors(schema, [
       { path: 'entities[0].fields[2].unique', code: 'INVALID' },

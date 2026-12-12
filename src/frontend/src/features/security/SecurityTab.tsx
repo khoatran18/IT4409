@@ -17,6 +17,10 @@ import {
   type MiddlewareKey,
   type RangeKey,
 } from '../../core/schema-store'
+import { numberError, parseNumber } from '../../shared/validation'
+import { FieldError } from '../../shared/ui/FieldError'
+import { ValidatedText } from '../../shared/ui/ValidatedText'
+import { useProjectFieldErrors } from '../projects/field-errors'
 import { Button } from '../../shared/ui/Button'
 import './SecurityTab.css'
 
@@ -47,7 +51,6 @@ function Block({
   )
 }
 
-/** Ô số: gõ thoải mái, chỉ chốt (làm tròn, kẹp khoảng) khi rời ô hoặc nhấn Enter. */
 function NumberField({
   label,
   group,
@@ -61,25 +64,19 @@ function NumberField({
   value: number
   unit: string
 }) {
-  const [draft, setDraft] = useState<string | null>(null)
+  const serverError = useProjectFieldErrors()
   const { min, max } = MIDDLEWARE_RANGES[field]
-  const commit = () => {
-    if (draft !== null && draft.trim() !== '') updateProject((p) => setMiddlewareNumber(p, group, field, Number(draft)))
-    setDraft(null)
-  }
   return (
     <label className="sec-field">
       {label}
       <span>
-        <input
-          type="number"
+        <ValidatedText
+          inputMode="numeric"
           aria-label={label}
-          min={min}
-          max={max}
-          value={draft ?? value}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && commit()}
+          value={String(value)}
+          error={serverError(`middleware.${group}.${field}`)}
+          validate={(text) => numberError(parseNumber(text), min, max)}
+          onValid={(text) => updateProject((p) => setMiddlewareNumber(p, group, field, parseNumber(text)))}
         />
         {unit}
       </span>
@@ -108,17 +105,16 @@ function TtlSelect({ label, value, options, onChange }: { label: string; value: 
 
 function CorsOrigins() {
   const project = useSchemaStore((s) => s.project)
+  const serverError = useProjectFieldErrors()
   const { origins } = middlewareOf(project).cors
   const [value, setValue] = useState('')
-  const [touched, setTouched] = useState(false)
-  const error = touched ? originError(project, value.trim()) : null
+  const error = originError(project, value.trim())
+  const message = value && error ? error : serverError('middleware.cors.origins')
 
   function add() {
-    setTouched(true)
     if (originError(project, value.trim()) !== null) return
     updateProject((p) => addCorsOrigin(p, value.trim()))
     setValue('')
-    setTouched(false)
   }
 
   return (
@@ -138,15 +134,16 @@ function CorsOrigins() {
           aria-label="Origin mới"
           placeholder="https://app.example.com"
           value={value}
-          aria-invalid={error !== null}
+          aria-invalid={Boolean(message)}
+          aria-describedby={message ? 'cors-origin-error' : undefined}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && add()}
         />
-        <Button type="button" onClick={add}>
+        <Button type="button" onClick={add} disabled={Boolean(error)}>
           <Plus size={15} aria-hidden /> Thêm
         </Button>
       </div>
-      {error && <p className="sec-error">{error}</p>}
+      <FieldError id="cors-origin-error" message={message} />
     </div>
   )
 }

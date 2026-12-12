@@ -3,8 +3,7 @@ import { kebabCase, plural } from '../generator/helpers/case';
 import { RESERVED_ENTITY_NAMES } from './component-registry';
 
 /**
- * Ràng buộc theo cơ sở dữ liệu và theo code sinh ra. Schema vượt các giới hạn này sẽ bị chặn ở bước Generate,
- * để mọi schema đã qua validator đều sinh ra ứng dụng biên dịch và chạy được.
+ * Ràng buộc theo cơ sở dữ liệu và mã sinh ra, kiểm tra cả trên bản nháp.
  */
 export const LIMITS = {
   /** Tên project; kebab-case của nó thành tên database và compose project (PostgreSQL cắt ở 63 ký tự) */
@@ -66,15 +65,19 @@ export function isValidIsoDate(value: string): boolean {
   );
 }
 
-function checkField(entity: Entity, field: Field, path: string): LimitIssue[] {
+function checkField(field: Field, path: string): LimitIssue[] {
   const issues: LimitIssue[] = [];
   const add = (p: string, code: LimitIssue['code'], message: string) =>
     issues.push({ path: p, code, message });
 
   if (field.name.length > LIMITS.identifier) {
-    add(`${path}.name`, 'INVALID', `Tên field tối đa ${LIMITS.identifier} ký tự`);
+    add(
+      `${path}.name`,
+      'INVALID',
+      `Tên field tối đa ${LIMITS.identifier} ký tự`,
+    );
   }
-  if ((PROTOTYPE_FIELD_NAMES as readonly string[]).includes(field.name)) {
+  if (!isSafeKey(field.name)) {
     add(
       `${path}.name`,
       'INVALID',
@@ -87,24 +90,52 @@ function checkField(entity: Entity, field: Field, path: string): LimitIssue[] {
 
   const def = field.default;
   if (def !== undefined) {
-    if (field.type === 'string' && typeof def === 'string' && def.length > LIMITS.string) {
-      add(`${path}.default`, 'INVALID', `Giá trị mặc định tối đa ${LIMITS.string} ký tự`);
+    if (
+      field.type === 'string' &&
+      typeof def === 'string' &&
+      def.length > LIMITS.string
+    ) {
+      add(
+        `${path}.default`,
+        'INVALID',
+        `Giá trị mặc định tối đa ${LIMITS.string} ký tự`,
+      );
     }
-    if (field.type === 'text' && typeof def === 'string' && def.length > LIMITS.text) {
-      add(`${path}.default`, 'INVALID', `Giá trị mặc định tối đa ${LIMITS.text} ký tự`);
+    if (
+      field.type === 'text' &&
+      typeof def === 'string' &&
+      def.length > LIMITS.text
+    ) {
+      add(
+        `${path}.default`,
+        'INVALID',
+        `Giá trị mặc định tối đa ${LIMITS.text} ký tự`,
+      );
     }
-    if (field.type === 'number' && typeof def === 'number' && !Number.isFinite(def)) {
+    if (
+      field.type === 'number' &&
+      typeof def === 'number' &&
+      !Number.isFinite(def)
+    ) {
       add(`${path}.default`, 'INVALID', 'Giá trị mặc định phải là số hữu hạn');
     }
   }
-  if (field.type === 'enum') {
+  if (field.options !== undefined) {
     const options = field.options ?? [];
     if (options.length > LIMITS.enumOptions) {
-      add(`${path}.options`, 'INVALID', `Tối đa ${LIMITS.enumOptions} lựa chọn`);
+      add(
+        `${path}.options`,
+        'INVALID',
+        `Tối đa ${LIMITS.enumOptions} lựa chọn`,
+      );
     }
     options.forEach((option, i) => {
       if (option.length > LIMITS.string) {
-        add(`${path}.options[${i}]`, 'INVALID', `Lựa chọn tối đa ${LIMITS.string} ký tự`);
+        add(
+          `${path}.options[${i}]`,
+          'INVALID',
+          `Lựa chọn tối đa ${LIMITS.string} ký tự`,
+        );
       }
     });
   }
@@ -117,6 +148,14 @@ function checkEntityNames(entities: Entity[]): LimitIssue[] {
   const dirs = new Set<string>();
   entities.forEach((entity, i) => {
     const path = `entities[${i}].name`;
+    if (entity.name.length > LIMITS.identifier) {
+      issues.push({
+        path,
+        code: 'INVALID',
+        message: `Tên entity tối đa ${LIMITS.identifier} ký tự`,
+      });
+      return;
+    }
     const dir = kebabCase(entity.name);
     // Tên dành riêng (User, RefreshToken) và tên trùng kiểu chữ đã được checkEntities báo
     const reported =
@@ -124,8 +163,13 @@ function checkEntityNames(entities: Entity[]): LimitIssue[] {
       dirs.has(dir);
     dirs.add(dir);
     if (reported) return;
-    if (entity.name.length > LIMITS.identifier) {
-      issues.push({ path, code: 'INVALID', message: `Tên entity tối đa ${LIMITS.identifier} ký tự` });
+    if (!isSafeEntityName(entity.name)) {
+      issues.push({
+        path,
+        code: 'INVALID',
+        message: 'Tên bảng này dành riêng cho hệ thống',
+      });
+      return;
     }
     const route = kebabCase(plural(entity.name));
     for (const segment of [dir, route]) {
@@ -157,29 +201,39 @@ export function checkDbLimits(schema: ProjectSchema): LimitIssue[] {
   const name = schema.meta.name;
 
   if (name.length > LIMITS.projectName) {
-    issues.push({ path: 'meta.name', code: 'INVALID', message: `Tên project tối đa ${LIMITS.projectName} ký tự` });
+    issues.push({
+      path: 'meta.name',
+      code: 'INVALID',
+      message: `Tên project tối đa ${LIMITS.projectName} ký tự`,
+    });
   }
 
   issues.push(...checkEntityNames(schema.entities));
   schema.entities.forEach((entity, i) =>
     entity.fields.forEach((field, j) =>
-      issues.push(...checkField(entity, field, `entities[${i}].fields[${j}]`)),
+      issues.push(...checkField(field, `entities[${i}].fields[${j}]`)),
     ),
   );
 
   schema.pages.forEach((page, i) => {
     const base = `pages[${i}]`;
     if (page.title.length > LIMITS.pageTitle) {
-      issues.push({ path: `${base}.title`, code: 'INVALID', message: `Tiêu đề trang tối đa ${LIMITS.pageTitle} ký tự` });
+      issues.push({
+        path: `${base}.title`,
+        code: 'INVALID',
+        message: `Tiêu đề trang tối đa ${LIMITS.pageTitle} ký tự`,
+      });
     }
-    if (page.route.length > LIMITS.pageRoute || !ROUTE_PATTERN.test(page.route)) {
+    if (!isPageRoute(page.route)) {
       issues.push({
         path: `${base}.route`,
         code: 'INVALID',
         message: `Route chỉ gồm chữ, số, - _ / : . và tối đa ${LIMITS.pageRoute} ký tự`,
       });
     }
-    if ((RESERVED_ROUTES as readonly string[]).includes(page.route)) {
+    if (
+      (RESERVED_ROUTES as readonly string[]).includes(page.route.toLowerCase())
+    ) {
       issues.push({
         path: `${base}.route`,
         code: 'INVALID',
@@ -188,4 +242,85 @@ export function checkDbLimits(schema: ProjectSchema): LimitIssue[] {
     }
   });
   return issues;
+}
+
+/** Giới hạn công việc trước khi Zod duyệt cây hoặc generator tạo mã. */
+export const SCHEMA_BUDGET = {
+  bytes: 100 * 1024,
+  depth: 48,
+  values: 20_000,
+  entities: 50,
+  fields: 100,
+  pages: 100,
+  roles: 50,
+  components: 1000,
+  componentDepth: 16,
+  workflows: 100,
+  nodes: 100,
+  edges: 200,
+  id: 64,
+} as const;
+
+export const isSafeKey = (key: string): boolean =>
+  key !== 'prototype' && !Object.hasOwn(Object.prototype, key);
+
+export function isPageRoute(route: string): boolean {
+  return (
+    route.length <= LIMITS.pageRoute &&
+    ROUTE_PATTERN.test(route) &&
+    route[0] === '/' &&
+    (route === '/' ||
+      route
+        .slice(1)
+        .split('/')
+        .every(
+          (part) =>
+            part !== '.' &&
+            part !== '..' &&
+            /^(?:[A-Za-z0-9_.-]+|:[A-Za-z_][A-Za-z0-9_-]*)$/.test(part),
+        ))
+  );
+}
+
+export function normalizeRoute(route: string): string {
+  return route.toLowerCase().replace(/:[^/]+/g, ':');
+}
+
+export function isSafeEntityName(name: string): boolean {
+  if (name.length > LIMITS.identifier) return false;
+  // Bộ chia số nhiều tra từ cuối trong object của generator.
+  const lastWord = /[A-Za-z]+$/.exec(name)?.[0].toLowerCase() ?? '';
+  return isSafeKey(name) && isSafeKey(kebabCase(name)) && isSafeKey(lastWord);
+}
+
+export function entityRoutes(name: string): string[] {
+  if (!isSafeEntityName(name)) return [];
+  const base = '/' + kebabCase(plural(name));
+  return [base, base + '/new', base + '/:id', base + '/:id/edit'];
+}
+
+/** Giá trị tĩnh trong cấu hình lọc và ánh xạ dùng cùng định dạng với trường của ứng dụng. */
+export function acceptsFieldText(
+  type: Field['type'],
+  value: string,
+  options?: readonly string[],
+): boolean {
+  switch (type) {
+    case 'number':
+      return (
+        /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()) &&
+        Number.isFinite(Number(value))
+      );
+    case 'boolean':
+      return value === 'true' || value === 'false';
+    case 'date':
+      return isValidIsoDate(value);
+    case 'enum':
+      return !options?.length || options.includes(value);
+    case 'ref':
+      return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+    case 'string':
+    case 'text':
+      return value.length <= LIMITS[type];
+  }
 }

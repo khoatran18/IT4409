@@ -1,0 +1,19 @@
+import type { ZodErrorMap } from 'zod';
+
+/** Tin nhắn mặc định cho lỗi nhập liệu; field có thể đặt tin nhắn cụ thể hơn trong schema. */
+export const validationMessage: ZodErrorMap = (issue) => {
+  switch (issue.code) {
+    case 'invalid_type':
+      return issue.input === undefined ? 'Cần nhập giá trị' : 'Giá trị sai kiểu';
+    case 'invalid_value':
+      return 'Giá trị chưa có trong danh sách';
+    case 'too_big':
+      return 'Giá trị vượt quá giới hạn';
+    case 'too_small':
+      return 'Giá trị chưa đạt giới hạn tối thiểu';
+    case 'unrecognized_keys':
+      return 'Có trường dữ liệu không được phép';
+    default:
+      return 'Giá trị không hợp lệ';
+  }
+};

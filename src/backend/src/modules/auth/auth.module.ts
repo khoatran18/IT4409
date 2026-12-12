@@ -15,6 +15,7 @@ import { AuthService } from './auth.service';
       useFactory: (config: ConfigService) => ({
         secret: config.env.JWT_SECRET,
         signOptions: {
+          algorithm: 'HS256',
           expiresIn: durationToMs(config.env.JWT_ACCESS_TTL) / 1000,
         },
       }),

@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
-import { getApiError } from '../../../shared/api'
+import { getApiError, userMessage } from '../../../shared/api'
 import { Alert } from '../../../shared/ui/Alert'
 import { Badge } from '../../../shared/ui/Badge'
 import { Button } from '../../../shared/ui/Button'
 import { Card } from '../../../shared/ui/Card'
+import { useFormErrors } from '../../../shared/api/useFormErrors'
+import { FieldError } from '../../../shared/ui/FieldError'
+import { LIMITS, nameError } from '../../../shared/validation'
 import { Input } from '../../../shared/ui/Input'
 import { PageHeader } from '../../../shared/ui/PageHeader'
 import { useAuthStore } from '../../auth'
@@ -24,7 +27,14 @@ export function ProjectsPage() {
   const [name, setName] = useState('')
   const [workspaceId, setWorkspaceId] = useState('')
   const [creating, setCreating] = useState(false)
-  const [createError, setCreateError] = useState<string | null>(null)
+  const createErrors = useFormErrors()
+  const invalidName = nameError(name, LIMITS.projectName)
+  const invalidWorkspace = workspaceId !== '' && !workspaces.some((workspace) => workspace.id === workspaceId)
+    ? 'Chọn Workspace trong danh sách' : undefined
+  const nameIssue = (name !== '' ? invalidName : undefined) ?? createErrors.field('name')
+  const workspaceIssue = invalidWorkspace ?? createErrors.field('workspaceId')
+  const createError = createErrors.general('name', 'workspaceId')
+  const disabled = Boolean(creating || invalidName || nameIssue || workspaceIssue)
 
   useEffect(() => {
     workspacesApi.list().then(setWorkspaces, () => setWorkspaces([]))
@@ -34,23 +44,19 @@ export function ProjectsPage() {
     projectsApi
       .list(1, 50, filter || undefined)
       .then(setResult)
-      .catch((err) => setError(getApiError(err).message))
+      .catch((err) => setError(userMessage(getApiError(err).message)))
   }, [filter])
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) {
-      setCreateError('Nhập tên project')
-      return
-    }
+    if (disabled) return
     setCreating(true)
-    setCreateError(null)
+    createErrors.clear()
     try {
-      const project = await projectsApi.create(trimmed, workspaceId || undefined)
+      const project = await projectsApi.create(name.trim(), workspaceId || undefined)
       navigate(`/projects/${project.id}`)
     } catch (err) {
-      setCreateError(getApiError(err).message)
+      createErrors.set(err)
       setCreating(false)
     }
   }
@@ -62,23 +68,33 @@ export function ProjectsPage() {
       <PageHeader title="Project của tôi" />
       {canCreate && (
         <Card className="project-create-card">
-        <form onSubmit={handleCreate} className="project-create">
-          <Input label="Tên project mới" name="name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-          <label className="ui-field">
-            <span>Workspace</span>
-            <select className="ui-select" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
-              <option value="">(không thuộc Workspace)</option>
-              {workspaces.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit" disabled={creating} icon={Plus}>
-            Tạo project
-          </Button>
-        </form>
+          <form noValidate onSubmit={handleCreate} className="project-create">
+            <Input label="Tên project mới" name="name" value={name} error={nameIssue}
+              onChange={(e) => {
+                setName(e.target.value)
+                createErrors.clear('name')
+              }} />
+            <label className="ui-field">
+              <span>Workspace</span>
+              <select className="ui-select" value={workspaceId}
+                aria-invalid={Boolean(workspaceIssue)} aria-describedby={workspaceIssue ? 'project-workspace-error' : undefined}
+                onChange={(e) => {
+                  setWorkspaceId(e.target.value)
+                  createErrors.clear('workspaceId')
+                }}>
+                <option value="">(không thuộc Workspace)</option>
+                {workspaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+              <FieldError id="project-workspace-error" message={workspaceIssue} />
+            </label>
+            <Button type="submit" disabled={disabled} title={invalidName ? 'Nhập tên project hợp lệ' : undefined} icon={Plus}>
+              Tạo project
+            </Button>
+          </form>
         </Card>
       )}
       {createError && <Alert>{createError}</Alert>}

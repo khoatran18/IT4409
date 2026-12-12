@@ -14,6 +14,28 @@ describe('validateEnv', () => {
     expect(env.JWT_REFRESH_TTL).toBe('7d');
   });
 
+  it('chỉ nhận origin HTTP(S) và cấu hình proxy giới hạn', () => {
+    expect(
+      validateEnv({
+        ...valid,
+        CORS_ORIGIN: 'https://studio.example.com',
+        TRUST_PROXY: '1',
+      }),
+    ).toMatchObject({
+      CORS_ORIGIN: 'https://studio.example.com',
+      TRUST_PROXY: '1',
+    });
+    expect(() => validateEnv({ ...valid, CORS_ORIGIN: '*' })).toThrow(
+      /CORS_ORIGIN/,
+    );
+    expect(() =>
+      validateEnv({ ...valid, CORS_ORIGIN: 'https://studio.example.com/path' }),
+    ).toThrow(/CORS_ORIGIN/);
+    expect(() => validateEnv({ ...valid, TRUST_PROXY: 'true' })).toThrow(
+      /TRUST_PROXY/,
+    );
+  });
+
   it('báo biến thiếu hoặc JWT_SECRET quá ngắn', () => {
     expect(() => validateEnv({ ...valid, DATABASE_URL: undefined })).toThrow(
       /DATABASE_URL/,

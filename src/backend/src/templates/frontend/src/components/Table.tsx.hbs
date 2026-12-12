@@ -1,14 +1,19 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { isListQueryAllowed } from '../api/client'
 import { deleteErrorMessage, errorMessage } from '../api/errors'
 import type { ListMeta } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { formatValue, type FieldMeta } from '../lib/fields'
+import { formatValue, MAX_STRING_LENGTH, MAX_TEXT_LENGTH, type FieldMeta } from '../lib/fields'
 import { buildFilter, filterableFields, filterKey, type FilterInputs } from '../lib/filters'
 import { findEntity, type Row } from '../lib/entities'
 import { useFire } from '../runtime/PageState'
 import RefSelect from './RefSelect'
-import { list, num, str, type Props } from '../runtime/props'
+import { fieldErrorStyle } from '../lib/useFormValidation'
+import { lastPage, MAX_PAGE_SIZE, validateSearch } from '../lib/validation'
+import InvalidComponent from './InvalidComponent'
+import SearchField from './SearchField'
+import { isStringList, type Props } from '../runtime/props'
 
 const wrapStyle: CSSProperties = { display: 'grid', gap: 8 }
 const tableStyle: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 14 }
@@ -25,15 +30,30 @@ interface FilterControlProps {
   field: FieldMeta
   value: FilterInputs[string]
   onChange: (value: FilterInputs[string]) => void
+  error: string
 }
 
 /** Ô lọc theo kiểu field: chuỗi gõ chữ, enum/boolean chọn, ref chọn bản ghi, number/date nhập khoảng từ-đến. */
-function FilterControl({ field, value, onChange }: FilterControlProps) {
+function FilterControl({ field, value, onChange, error }: FilterControlProps) {
+  const errorId = useId()
+  const attrs = { 'aria-invalid': Boolean(error), 'aria-describedby': error ? errorId : undefined }
+  return (
+    <div style={filterLabelStyle}>
+      <span>{field.name}</span>
+      <FilterInput field={field} value={value} onChange={onChange} attrs={attrs} />
+      {error && <span id={errorId} style={fieldErrorStyle}>{error}</span>}
+    </div>
+  )
+}
+
+function FilterInput({ field, value, onChange, attrs }: Omit<FilterControlProps, 'error'> & {
+  attrs: { 'aria-invalid': boolean; 'aria-describedby'?: string }
+}) {
   const text = typeof value === 'string' ? value : ''
   if (field.type === 'enum' || field.type === 'boolean') {
     const options = field.type === 'boolean' ? ['true', 'false'] : field.options
     return (
-      <select aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)}>
+      <select {...attrs} aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)}>
         <option value="">Tất cả</option>
         {options.map((option) => (
           <option key={option} value={option}>
@@ -44,29 +64,60 @@ function FilterControl({ field, value, onChange }: FilterControlProps) {
     )
   }
   if (field.type === 'ref' && field.ref) {
-    return <RefSelect entity={field.ref.name} name={`filter-${field.name}`} value={text} onChange={onChange} />
+    return <RefSelect {...attrs} aria-label={`Lọc ${field.name}`} entity={field.ref.name} name={`filter-${field.name}`} value={text} onChange={onChange} />
   }
   if (field.type === 'number' || field.type === 'date') {
     const range = typeof value === 'object' && value !== null ? value : {}
-    const type = field.type === 'date' ? 'date' : 'number'
+    const placeholder = field.type === 'date' ? 'YYYY-MM-DD' : undefined
+    const inputMode = field.type === 'number' ? 'decimal' : undefined
     return (
       <span style={rangeStyle}>
-        <input type={type} step="any" aria-label={`${field.name} từ`} value={range.from ?? ''} onChange={(e) => onChange({ ...range, from: e.target.value })} />
-        <input type={type} step="any" aria-label={`${field.name} đến`} value={range.to ?? ''} onChange={(e) => onChange({ ...range, to: e.target.value })} />
+        <input {...attrs} type="text" inputMode={inputMode} placeholder={placeholder} maxLength={MAX_STRING_LENGTH} aria-label={`${field.name} từ`} value={range.from ?? ''} onChange={(e) => onChange({ ...range, from: e.target.value })} />
+        <input {...attrs} type="text" inputMode={inputMode} placeholder={placeholder} maxLength={MAX_STRING_LENGTH} aria-label={`${field.name} đến`} value={range.to ?? ''} onChange={(e) => onChange({ ...range, to: e.target.value })} />
       </span>
     )
   }
-  return <input type="search" aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)} />
+  return <input {...attrs} type="search" maxLength={field.type === 'text' ? MAX_TEXT_LENGTH : MAX_STRING_LENGTH} aria-label={`Lọc ${field.name}`} value={text} onChange={(e) => onChange(e.target.value)} />
 }
 
 /** Bảng dữ liệu của một entity: cột chọn từ `columns`, phân trang, tìm kiếm, sắp xếp và nút Sửa/Xóa theo `actions`. */
-export default function Table({ props, events }: { props: Props; events?: Record<string, string> }) {
-  const info = findEntity(str(props.entity))
+export default function Table({ props, events }: { props?: Props | null; events?: Record<string, string> }) {
+  const info = findEntity(typeof props?.entity === 'string' ? props.entity : '')
+  const columns = props?.columns
+  const actions = props?.actions === undefined ? [] : props.actions
+  const filterFields = props?.filterFields === undefined ? [] : props.filterFields
+  const pageSize = props?.pageSize === undefined ? 10 : props.pageSize
+  if (!info || !isStringList(columns) || columns.length === 0 ||
+    !columns.every((name) => info.fields.some((field) => field.name === name)) ||
+    !isStringList(actions) || !actions.every((action) => action === 'edit' || action === 'delete') ||
+    !isStringList(filterFields) || !filterFields.every((name) => filterableFields(info.fields).some((field) => field.name === name)) ||
+    typeof pageSize !== 'number' || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+    return <InvalidComponent name="Bảng dữ liệu" />
+  }
+  return (
+    <EntityTable
+      key={info.name}
+      info={info}
+      columns={info.fields.filter((field) => columns.includes(field.name))}
+      filterFields={filterableFields(info.fields).filter((field) => filterFields.includes(field.name))}
+      actions={actions}
+      pageSize={pageSize}
+      events={events}
+    />
+  )
+}
+
+function EntityTable({ info, columns, filterFields, actions, pageSize, events }: {
+  info: NonNullable<ReturnType<typeof findEntity>>
+  columns: FieldMeta[]
+  filterFields: FieldMeta[]
+  actions: string[]
+  pageSize: number
+  events?: Record<string, string>
+}) {
   const navigate = useNavigate()
   const { can } = useAuth()
   const fire = useFire(events)
-  const pageSize = Math.max(1, Math.round(num(props.pageSize, 10)))
-  const actions = list(props.actions)
   const [rows, setRows] = useState<Row[]>([])
   const [meta, setMeta] = useState<ListMeta>({ page: 1, pageSize, total: 0 })
   const [page, setPage] = useState(1)
@@ -78,17 +129,23 @@ export default function Table({ props, events }: { props: Props; events?: Record
   const [reloadKey, setReloadKey] = useState(0)
   const [filterInputs, setFilterInputs] = useState<FilterInputs>({})
 
-  const filterFieldNames = list(props.filterFields)
-  const filterFields = info ? filterableFields(info.fields).filter((f) => filterFieldNames.includes(f.name)) : []
-  const filterParams = info ? buildFilter(filterFields, filterInputs) : {}
-  const filterJson = JSON.stringify(filterParams)
+  const searchError = validateSearch(search)
+  const { filter, errors: filterErrors } = buildFilter(filterFields, filterInputs)
+  const filterJson = JSON.stringify(filter)
+  const queryError = !isListQueryAllowed({ page, pageSize, q: q || undefined, sort: sort || undefined, filter })
+    ? 'Bộ lọc quá dài. Hãy rút ngắn hoặc bớt ô lọc.'
+    : ''
+  const blocked = Boolean(searchError || queryError || Object.keys(filterErrors).length)
 
   useEffect(() => {
-    if (!info) return
+    if (blocked) {
+      setLoading(false)
+      return
+    }
     let cancelled = false
     setLoading(true)
     info.api
-      .list({ page, pageSize, q: q || undefined, sort: sort || undefined, filter: filterParams })
+      .list({ page, pageSize, q: q || undefined, sort: sort || undefined, filter: JSON.parse(filterJson) as Record<string, unknown> })
       .then((result) => {
         if (cancelled) return
         setRows(result.data)
@@ -104,22 +161,18 @@ export default function Table({ props, events }: { props: Props; events?: Record
     return () => {
       cancelled = true
     }
-    // filterJson (chuỗi) thay cho object filterParams, vì object mới được tạo ở mỗi lần render
-  }, [info, page, pageSize, q, sort, reloadKey, filterJson])
-
-  if (!info) return <p style={errorStyle}>Table: entity "{str(props.entity)}" không tồn tại</p>
-  const columns = info.fields.filter((field) => list(props.columns).includes(field.name))
-  if (columns.length === 0) return <p style={errorStyle}>Table: chưa chọn cột</p>
+  }, [info, page, pageSize, q, sort, reloadKey, filterJson, blocked])
 
   const canUpdate = actions.includes('edit') && can(info.name, 'update')
   const canDelete = actions.includes('delete') && can(info.name, 'delete')
-  const totalPages = Math.max(1, Math.ceil(meta.total / meta.pageSize))
+  const totalPages = lastPage(meta.total, meta.pageSize)
 
   function sortKey(field: { name: string; ref?: { idName: string } }): string {
     return field.ref?.idName ?? field.name
   }
 
   function toggleSort(key: string) {
+    if (blocked) return
     setPage(1)
     setSort((current) => (current === `${key}:asc` ? `${key}:desc` : `${key}:asc`))
   }
@@ -131,12 +184,13 @@ export default function Table({ props, events }: { props: Props; events?: Record
 
   function handleSearch(e: FormEvent) {
     e.preventDefault()
+    if (blocked) return
     setPage(1)
     setQ(search.trim())
   }
 
   async function handleDelete(row: Row) {
-    if (!info || !window.confirm('Xóa bản ghi này?')) return
+    if (!window.confirm('Xóa bản ghi này?')) return
     try {
       await info.api.remove(row.id)
       if (rows.length === 1 && page > 1) setPage(page - 1)
@@ -148,32 +202,32 @@ export default function Table({ props, events }: { props: Props; events?: Record
 
   return (
     <div style={wrapStyle}>
-      <form onSubmit={handleSearch}>
-        <input type="search" placeholder="Tìm kiếm" value={search} onChange={(e) => setSearch(e.target.value)} />{' '}
-        <button type="submit">Tìm</button>
+      <form onSubmit={handleSearch} noValidate>
+        <SearchField value={search} error={searchError} onChange={setSearch} />
+        <button type="submit" disabled={blocked}>Tìm</button>
       </form>
       {filterFields.length > 0 && (
         <div style={filterBarStyle}>
           {filterFields.map((field) => (
-            <label key={filterKey(field)} style={filterLabelStyle}>
-              <span>{field.name}</span>
-              <FilterControl
-                field={field}
-                value={filterInputs[field.name]}
-                onChange={(value) => {
-                  setPage(1)
-                  setFilterInputs((current) => ({ ...current, [field.name]: value }))
-                }}
-              />
-            </label>
+            <FilterControl
+              key={filterKey(field)}
+              field={field}
+              value={filterInputs[field.name]}
+              error={Object.hasOwn(filterErrors, field.name) ? filterErrors[field.name] : ''}
+              onChange={(value) => {
+                setPage(1)
+                setFilterInputs((current) => ({ ...current, [field.name]: value }))
+              }}
+            />
           ))}
-          {Object.keys(filterParams).length > 0 && (
+          {Object.keys(filterInputs).length > 0 && (
             <button type="button" onClick={() => { setPage(1); setFilterInputs({}) }}>
               Xóa bộ lọc
             </button>
           )}
         </div>
       )}
+      {queryError && <p role="alert" style={errorStyle}>{queryError}</p>}
       {error && <p role="alert" style={errorStyle}>{error}</p>}
       <table style={tableStyle}>
         <thead>
@@ -216,13 +270,13 @@ export default function Table({ props, events }: { props: Props; events?: Record
       {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
       {loading && <p>Đang tải...</p>}
       <div style={pagerStyle}>
-        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+        <button type="button" disabled={blocked || loading || page <= 1} onClick={() => setPage(page - 1)}>
           Trước
         </button>
         <span>
           Trang {meta.page} / {totalPages} ({meta.total} bản ghi)
         </span>
-        <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+        <button type="button" disabled={blocked || loading || page >= totalPages} onClick={() => setPage(page + 1)}>
           Sau
         </button>
       </div>

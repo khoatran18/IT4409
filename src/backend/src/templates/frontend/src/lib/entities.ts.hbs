@@ -40,5 +40,5 @@ export const entities: Record<string, EntityInfo> = {
 }
 
 export function findEntity(name: string): EntityInfo | undefined {
-  return entities[name]
+  return Object.hasOwn(entities, name) ? entities[name] : undefined
 }

@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { Prisma } from '../../generated/prisma/client';
 import { AppRequest } from '../types';
 
 export interface ErrorDetail {
@@ -31,8 +32,11 @@ const CODE_BY_STATUS: Record<number, string> = {
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
   409: 'CONFLICT',
+  413: 'PAYLOAD_TOO_LARGE',
+  415: 'UNSUPPORTED_MEDIA_TYPE',
   422: 'VALIDATION_ERROR',
   429: 'RATE_LIMITED',
+  503: 'SERVICE_UNAVAILABLE',
 };
 
 @Catch()
@@ -44,27 +48,68 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const res = http.getResponse<Response>();
     const req = http.getRequest<AppRequest>();
 
-    if (!(exception instanceof HttpException)) {
-      const status = (exception as { status?: number })?.status;
-      if (status === 400 || status === 413) {
-        return this.send(res, status, 'BAD_REQUEST', 'Request sai cấu trúc');
+    if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+      if (exception.code === 'P2002') {
+        return this.send(res, 409, 'CONFLICT', 'Dữ liệu đã tồn tại');
       }
-      this.logger.error(
-        `${req.id} ${exception instanceof Error ? exception.stack : String(exception)}`,
-      );
+      if (exception.code === 'P2003' || exception.code === 'P2034') {
+        return this.send(
+          res,
+          409,
+          'CONFLICT',
+          'Dữ liệu đã thay đổi, hãy thử lại',
+        );
+      }
+      if (exception.code === 'P2025') {
+        return this.send(res, 404, 'NOT_FOUND', 'Không tìm thấy dữ liệu');
+      }
+    }
+
+    const status =
+      exception instanceof HttpException
+        ? exception.getStatus()
+        : (exception as { status?: number })?.status;
+    if (status && status >= 400 && status < 500) {
+      const details =
+        exception instanceof ApiException ? exception.details : undefined;
+      // Nest bọc lỗi cú pháp JSON vào HTTP 400 cùng đoạn body gây lỗi.
+      const useExceptionMessage =
+        exception instanceof HttpException &&
+        (status !== 400 || exception instanceof ApiException);
+      const message = useExceptionMessage
+        ? this.messageOf(exception)
+        : this.parserMessage(status);
       return this.send(
         res,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-        'INTERNAL_ERROR',
-        'Lỗi máy chủ',
+        status,
+        CODE_BY_STATUS[status] ?? 'BAD_REQUEST',
+        message,
+        details,
+      );
+    }
+    if (status === 503) {
+      return this.send(
+        res,
+        status,
+        CODE_BY_STATUS[status],
+        'Dịch vụ tạm thời gián đoạn',
       );
     }
 
-    const status = exception.getStatus();
-    const code = CODE_BY_STATUS[status] ?? 'INTERNAL_ERROR';
-    const details =
-      exception instanceof ApiException ? exception.details : undefined;
-    this.send(res, status, code, this.messageOf(exception), details);
+    // Thông báo Prisma và parser có thể chứa dữ liệu đầu vào, kể cả mật khẩu.
+    const name = exception instanceof Error ? exception.name : 'UnknownError';
+    const code =
+      exception instanceof Prisma.PrismaClientKnownRequestError
+        ? exception.code
+        : '';
+    this.logger.error(`${req.id} ${name} ${code}`);
+    return this.send(res, 500, 'INTERNAL_ERROR', 'Lỗi máy chủ');
+  }
+
+  private parserMessage(status: number): string {
+    if (status === 413) return 'Dữ liệu gửi lên quá lớn';
+    if (status === 415) return 'Định dạng dữ liệu không được hỗ trợ';
+    return 'Dữ liệu gửi lên sai cấu trúc';
   }
 
   private messageOf(exception: HttpException): string {
@@ -84,7 +129,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     details?: ErrorDetail[],
   ) {
     res.status(status).json({
-      error: { code, message, ...(details ? { details } : {}) },
+      error: { code, message, details: details ?? [] },
     });
   }
 }

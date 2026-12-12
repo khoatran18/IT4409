@@ -1,9 +1,12 @@
 import { compare, hash, hashSync } from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { env, ttlSeconds } from '../../config/env';
+import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../lib/prisma';
+import { serializable } from '../../lib/transaction';
 import { signAccessToken, unauthenticated, type AuthUser } from '../../middleware/auth';
 import { HttpError } from '../../middleware/errorHandler';
+import { refreshTokenSchema } from './auth.schema';
 
 const BCRYPT_COST = 10;
 // So khớp với hash giả khi email không tồn tại để thời gian phản hồi không lộ email nào có trong hệ thống
@@ -15,16 +18,16 @@ const toAuthUser = ({ id, email, role }: AuthUser): AuthUser => ({ id, email, ro
 export const hashPassword = (password: string) => hash(password, BCRYPT_COST);
 
 /** Refresh token là chuỗi ngẫu nhiên; DB chỉ giữ hash nên lộ DB cũng không dùng lại được */
-async function issueTokens(user: AuthUser) {
+async function issueTokens(tx: Prisma.TransactionClient, user: AuthUser & { sessionVersion: number }) {
   const refreshToken = randomBytes(32).toString('base64url');
-  await prisma.refreshToken.create({
+  await tx.refreshToken.create({
     data: {
       tokenHash: sha256(refreshToken),
       userId: user.id,
       expiresAt: new Date(Date.now() + ttlSeconds(env.JWT_REFRESH_TTL) * 1000),
     },
   });
-  await prisma.refreshToken.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } });
+  await tx.refreshToken.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } });
   return {
     accessToken: signAccessToken(user, ttlSeconds(env.JWT_ACCESS_TTL)),
     refreshToken,
@@ -37,30 +40,43 @@ export async function login(email: string, password: string) {
   const matches = await compare(password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !matches) throw unauthenticated('Email hoặc mật khẩu không đúng');
   if (!user.active) throw new HttpError(403, 'FORBIDDEN', 'Tài khoản đã bị khóa');
-  return issueTokens(user);
+  return serializable(async (tx) => {
+    const fresh = await tx.user.findUnique({ where: { id: user.id } });
+    if (!fresh?.active || fresh.sessionVersion !== user.sessionVersion) {
+      throw unauthenticated('Tài khoản không còn hiệu lực');
+    }
+    return issueTokens(tx, fresh);
+  });
 }
 {{#if auth.allowSelfRegister}}
 
 export async function register(email: string, password: string) {
-  const user = await prisma.user.create({
-    data: { email, passwordHash: await hashPassword(password), role: 'user' },
+  const passwordHash = await hashPassword(password);
+  return prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({ data: { email, passwordHash, role: 'user' } });
+    return issueTokens(tx, user);
   });
-  return issueTokens(user);
 }
 {{/if}}
 
 /** Xoay vòng: token cũ bị xóa ngay nên dùng lại lần hai sẽ bị từ chối */
 export async function refresh(refreshToken: string) {
-  const tokenHash = sha256(refreshToken);
-  const stored = await prisma.refreshToken.findUnique({ where: { tokenHash }, include: { user: true } });
-  const { count } = await prisma.refreshToken.deleteMany({ where: { tokenHash } });
-  if (!stored || count === 0 || stored.expiresAt < new Date() || !stored.user.active) {
-    throw unauthenticated('Refresh token không hợp lệ hoặc đã hết hạn');
+  if (!refreshTokenSchema.safeParse(refreshToken).success) {
+    throw unauthenticated('Token làm mới không hợp lệ hoặc đã hết hạn');
   }
-  return issueTokens(stored.user);
+  const tokenHash = sha256(refreshToken);
+  const rotated = await serializable(async (tx) => {
+    const stored = await tx.refreshToken.findUnique({ where: { tokenHash }, include: { user: true } });
+    if (!stored) return null;
+    const { count } = await tx.refreshToken.deleteMany({ where: { tokenHash } });
+    if (count !== 1 || stored.expiresAt <= new Date() || !stored.user.active) return null;
+    return issueTokens(tx, stored.user);
+  });
+  if (!rotated) throw unauthenticated('Token làm mới không hợp lệ hoặc đã hết hạn');
+  return rotated;
 }
 
-/** Thu hồi một refresh token, hoặc toàn bộ phiên của user nếu không truyền token */
+/** Thu hồi một refresh token, hoặc mọi refresh token của tài khoản nếu không truyền token. */
 export async function logout(userId: string, refreshToken?: string) {
   await prisma.refreshToken.deleteMany({
     where: { userId, ...(refreshToken ? { tokenHash: sha256(refreshToken) } : {}) },
@@ -74,6 +90,18 @@ export async function changePassword(userId: string, currentPassword: string, ne
       { path: 'currentPassword', message: 'Mật khẩu hiện tại không đúng' },
     ]);
   }
-  await prisma.user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(newPassword) } });
-  await prisma.refreshToken.deleteMany({ where: { userId } });
+  if (newPassword === currentPassword) {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ', [
+      { path: 'newPassword', message: 'Mật khẩu mới phải khác mật khẩu hiện tại' },
+    ]);
+  }
+  const passwordHash = await hashPassword(newPassword);
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.user.updateMany({
+      where: { id: userId, active: true, sessionVersion: user.sessionVersion },
+      data: { passwordHash, sessionVersion: { increment: 1 } },
+    });
+    if (count !== 1) throw unauthenticated('Tài khoản vừa thay đổi, vui lòng đăng nhập lại');
+    await tx.refreshToken.deleteMany({ where: { userId } });
+  });
 }

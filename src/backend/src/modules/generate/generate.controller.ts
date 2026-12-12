@@ -4,7 +4,6 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseUUIDPipe,
   Post,
   Res,
 } from '@nestjs/common';
@@ -12,6 +11,7 @@ import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import type { AuthUser } from '../../common/types';
+import { idParam } from '../../common/validation/fields';
 import { GenerateDto } from './dto/generate.dto';
 import { GenerateService } from './generate.service';
 
@@ -21,17 +21,14 @@ export class GenerateController {
 
   @HttpCode(200)
   @Post(':id/validate')
-  validate(
-    @CurrentUser() user: AuthUser,
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
+  validate(@CurrentUser() user: AuthUser, @Param('id', idParam) id: string) {
     return this.generate.validate(user, id);
   }
 
   /** Danh sách `{ path, content }` các file sẽ có trong zip, dùng cho tab "Xem code" */
   @RateLimit('generate')
   @Get(':id/code')
-  code(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+  code(@CurrentUser() user: AuthUser, @Param('id', idParam) id: string) {
     return this.generate.preview(user, id);
   }
 
@@ -40,7 +37,7 @@ export class GenerateController {
   @Post(':id/generate')
   async generateZip(
     @CurrentUser() user: AuthUser,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', idParam) id: string,
     @Body() dto: GenerateDto,
     @Res() res: Response,
   ) {

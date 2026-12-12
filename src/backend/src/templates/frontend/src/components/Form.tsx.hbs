@@ -1,131 +1,115 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { parseApiError } from '../api/errors'
-import { initialValues, mapFieldErrors, toPayload, validate, type FieldMeta, type FormValues } from '../lib/fields'
+import { initialValues, isRecordId, mapFieldErrors, toPayload, validate } from '../lib/fields'
 import { findEntity } from '../lib/entities'
+import { fieldErrorStyle, useFormValidation } from '../lib/useFormValidation'
+import { INVALID_FORM_MESSAGE } from '../lib/validation'
 import { useFire } from '../runtime/PageState'
-import { str, type Props } from '../runtime/props'
-import RefSelect from './RefSelect'
+import { hasInvalidOptions, hasInvalidStrings, str, type Props } from '../runtime/props'
+import EntityField from './EntityField'
+import InvalidComponent from './InvalidComponent'
 
-const formStyle: CSSProperties = { display: 'grid', gap: 12, maxWidth: 520 }
-const labelStyle: CSSProperties = { display: 'grid', gap: 4 }
-const checkStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'center' }
-const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }
-const okStyle: CSSProperties = { color: '#15803d', fontSize: 13 }
+const formStyle = { display: 'grid', gap: 12, maxWidth: 520 }
+const okStyle = { color: '#15803d', fontSize: 13 }
 
-function FieldInput({ field, value, onChange }: { field: FieldMeta; value: string | boolean; onChange: (v: string | boolean) => void }) {
-  if (field.type === 'boolean') {
-    return <input type="checkbox" name={field.name} checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />
-  }
-  if (field.type === 'ref' && field.ref) {
-    return <RefSelect entity={field.ref.name} name={field.name} value={String(value)} onChange={onChange} />
-  }
-  if (field.type === 'text') {
-    return <textarea name={field.name} rows={4} value={String(value)} onChange={(e) => onChange(e.target.value)} />
-  }
-  if (field.type === 'enum') {
-    return (
-      <select name={field.name} value={String(value)} onChange={(e) => onChange(e.target.value)}>
-        <option value="">-- chọn --</option>
-        {field.options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-    )
-  }
-  const type = field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'
-  return <input type={type} step={field.type === 'number' ? 'any' : undefined} maxLength={field.type === 'string' ? 255 : undefined} name={field.name} value={String(value)} onChange={(e) => onChange(e.target.value)} />
-}
-
-/**
- * Form tạo/sửa một entity. Có workflow gắn vào onSubmit thì sau khi kiểm tra hợp lệ, form chuyển dữ liệu
- * cho workflow thay vì tự gọi API. Mode edit lấy id từ tham số `:id` của route.
- */
-export default function Form({ props, events }: { props: Props; events?: Record<string, string> }) {
-  const info = findEntity(str(props.entity))
+export default function Form({ props, events }: { props?: Props | null; events?: Record<string, string> }) {
+  const info = findEntity(str(props?.entity))
   const { id } = useParams()
   const fire = useFire(events)
-  const editing = props.mode === 'edit'
-  const fields = info?.fields ?? []
-  const [values, setValues] = useState<FormValues>(() => initialValues(fields))
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [formError, setFormError] = useState('')
+  if (!info || hasInvalidOptions(props?.mode, ['create', 'edit']) ||
+    hasInvalidStrings(props?.entity, props?.submitText)) {
+    return <InvalidComponent name="Biểu mẫu" />
+  }
+  const editing = props?.mode === 'edit'
+  if (editing && (!id || !isRecordId(id))) return <InvalidComponent name="Biểu mẫu sửa" />
+  return (
+    <EntityForm
+      key={`${info.name}:${editing ? id : ''}`}
+      info={info}
+      id={editing ? id : undefined}
+      buttonText={str(props?.submitText, 'Lưu')}
+      fire={fire}
+    />
+  )
+}
+
+function EntityForm({ info, id, buttonText, fire }: {
+  info: NonNullable<ReturnType<typeof findEntity>>
+  id?: string
+  buttonText: string
+  fire: ReturnType<typeof useFire>
+}) {
+  const { fields } = info
+  const [values, setValues] = useState(() => initialValues(fields))
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(id !== undefined)
+  const [loadError, setLoadError] = useState('')
+  const form = useFormValidation(validate(fields, values))
 
   useEffect(() => {
-    if (!info || !editing || id === undefined) return
+    if (id === undefined) return
     let cancelled = false
-    info.api
-      .get(id)
+    info.api.get(id)
       .then((record) => {
-        if (!cancelled) setValues(initialValues(info.fields, { ...record }))
+        if (!cancelled) setValues(initialValues(fields, { ...record }))
       })
-      .catch((e: unknown) => {
-        if (!cancelled) setFormError(parseApiError(e).message)
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(parseApiError(error).message)
       })
-    return () => {
-      cancelled = true
-    }
-  }, [info, editing, id])
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [info, id, fields])
 
-  if (!info) return <p style={errorStyle}>Form: entity "{str(props.entity)}" không tồn tại</p>
-  if (editing && id === undefined) return <p style={errorStyle}>Form sửa cần tham số :id trong route của trang</p>
-
-  function setValue(name: string, value: string | boolean) {
-    setValues((current) => ({ ...current, [name]: value }))
-    setErrors((current) => ({ ...current, [name]: '' }))
-    setSaved(false)
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!info) return
-    setFormError('')
-    const clientErrors = validate(info.fields, values, e.currentTarget as HTMLFormElement)
-    setErrors(clientErrors)
-    if (Object.keys(clientErrors).length > 0) return
-
-    const payload = toPayload(info.fields, values)
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (form.invalid || saving || loading || loadError) return
+    form.setMessage('')
+    const payload = toPayload(fields, values)
     if (fire('onSubmit', { values: payload })) return
     setSaving(true)
     try {
-      if (editing && id !== undefined) await info.api.update(id, payload)
+      if (id !== undefined) await info.api.update(id, payload)
       else {
         await info.api.create(payload)
-        setValues(initialValues(info.fields))
+        setValues(initialValues(fields))
+        form.reset()
       }
       setSaved(true)
-    } catch (err) {
-      const parsed = parseApiError(err)
-      setErrors(mapFieldErrors(info.fields, parsed.fields))
-      setFormError(Object.keys(parsed.fields).length > 0 ? '' : parsed.message)
+    } catch (error) {
+      const parsed = parseApiError(error)
+      form.fail(mapFieldErrors(fields, parsed.fields), parsed.message, fields.map((field) => field.name))
     } finally {
       setSaving(false)
     }
   }
 
+  if (loadError) return <span role="alert" style={fieldErrorStyle}>{loadError}</span>
+  if (loading) return <span role="status">Đang tải...</span>
+
   return (
     <form style={formStyle} onSubmit={handleSubmit} noValidate>
-      {info.fields.map((field) => (
-        <label key={field.name} style={field.type === 'boolean' ? checkStyle : labelStyle}>
-          <span>
-            {field.name}
-            {field.required ? ' *' : ''}
-          </span>
-          <FieldInput field={field} value={values[field.name] ?? ''} onChange={(v) => setValue(field.name, v)} />
-          {errors[field.name] && <span style={errorStyle}>{errors[field.name]}</span>}
-        </label>
-      ))}
-      {formError && <span role="alert" style={errorStyle}>{formError}</span>}
+      <fieldset disabled={saving} className="form-fields">
+        {fields.map((field) => (
+          <EntityField
+            key={field.name}
+            field={field}
+            value={values[field.name] ?? ''}
+            feedback={form.field(field.name)}
+            onChange={(value) => {
+              setValues((current) => ({ ...current, [field.name]: value }))
+              form.change(field.name)
+              setSaved(false)
+            }}
+          />
+        ))}
+      </fieldset>
+      {(form.message || (form.invalid && !saved)) && <span role="alert" style={fieldErrorStyle}>{form.message || INVALID_FORM_MESSAGE}</span>}
       {saved && <span role="status" style={okStyle}>Đã lưu</span>}
-      <div>
-        <button type="submit" disabled={saving}>
-          {saving ? 'Đang lưu...' : str(props.submitText, 'Lưu')}
-        </button>
-      </div>
+      <div><button type="submit" disabled={saving || form.invalid}>{saving ? 'Đang lưu...' : buttonText}</button></div>
     </form>
   )
 }

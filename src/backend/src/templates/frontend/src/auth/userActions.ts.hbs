@@ -1,0 +1,16 @@
+interface User {
+  id: string
+  role: string
+  active: boolean
+}
+
+export function userActionBlock(
+  actor: { id: string; role: string } | null,
+  target: User,
+  anotherActiveAdmin: boolean,
+): string {
+  if (target.active && target.role === 'admin' && !anotherActiveAdmin) return 'Cần giữ ít nhất một quản trị viên hoạt động'
+  if (actor?.id === target.id) return 'Không thể thao tác trên tài khoản của bạn'
+  if (actor?.role !== 'admin') return 'Bạn không có quyền thao tác'
+  return ''
+}

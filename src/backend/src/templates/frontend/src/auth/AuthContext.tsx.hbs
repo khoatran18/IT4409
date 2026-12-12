@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, clearToken, getToken, onUnauthorized, setToken } from '../api/client'
+import { api, clearToken, getRefreshToken, getToken, onUnauthorized, setTokens } from '../api/client'
 
 export interface AuthUser {
   id: string
@@ -37,21 +37,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(() => getToken() !== null)
 
-  const logout = useCallback(() => {
+  /** Xóa phiên ở trình duyệt, không gọi server (dùng khi phiên đã hết hiệu lực). */
+  const clearSession = useCallback(() => {
     clearToken()
     setUser(null)
   }, [])
 
+  /** Đăng xuất chủ động: thu hồi refresh token ở server (không chặn nếu server lỗi), rồi xóa phiên. */
+  const logout = useCallback(() => {
+    const refreshToken = getRefreshToken()
+    const accessToken = getToken()
+    // Gắn token trước khi xóa phiên, vì interceptor chạy sau khi clearSession đã xóa localStorage
+    if (refreshToken && accessToken) {
+      void api
+        .post('/auth/logout', { refreshToken }, { headers: { Authorization: `Bearer ${accessToken}` } })
+        .catch(() => undefined)
+    }
+    clearSession()
+  }, [clearSession])
+
   const login = useCallback(async (email: string, password: string) => {
     const res = await api.post('/auth/login', { email, password })
-    setToken(res.data.data.accessToken)
+    setTokens(res.data.data)
     setUser(res.data.data.user as AuthUser)
   }, [])
 
 {{#if auth.allowSelfRegister}}
   const register = useCallback(async (email: string, password: string) => {
     const res = await api.post('/auth/register', { email, password })
-    setToken(res.data.data.accessToken)
+    setTokens(res.data.data)
     setUser(res.data.data.user as AuthUser)
   }, [])
 
@@ -61,14 +75,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    onUnauthorized(logout)
+    onUnauthorized(clearSession)
     if (getToken() === null) return
     api
       .get('/auth/me')
       .then((res) => setUser(res.data.data as AuthUser))
       .catch(() => undefined)
       .finally(() => setLoading(false))
-  }, [logout])
+  }, [clearSession])
 
   const can = useCallback(
     (entity: string, action: EntityAction) => {

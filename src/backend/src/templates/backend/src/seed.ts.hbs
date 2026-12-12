@@ -1,27 +1,34 @@
 import { env } from './config/env';
 import { prisma } from './lib/prisma';
+import { serializable } from './lib/transaction';
+import { emailSchema, passwordSchema } from './modules/auth/auth.schema';
 import { hashPassword } from './modules/auth/auth.service';
 
-/** Tạo admin đầu tiên từ ADMIN_EMAIL/ADMIN_PASSWORD; bỏ qua nếu đã có user, không bao giờ ghi đè mật khẩu */
+/** Chỉ tạo tài khoản đầu tiên; kiểm tra lại trong giao dịch để hai lần seed không tạo hai admin. */
 async function main() {
   if ((await prisma.user.count()) > 0) {
     console.log('Đã có tài khoản, bỏ qua seed admin');
     return;
   }
-  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = env;
-  if (!email || !password) {
-    console.warn('Chưa đặt ADMIN_EMAIL và ADMIN_PASSWORD nên chưa tạo admin');
+  const email = emailSchema.safeParse(env.ADMIN_EMAIL);
+  const password = passwordSchema.safeParse(env.ADMIN_PASSWORD);
+  if (!email.success || !password.success) {
+    console.error('Cần đặt ADMIN_EMAIL hợp lệ và ADMIN_PASSWORD dài từ 8 đến 72 byte');
+    process.exitCode = 1;
     return;
   }
-  await prisma.user.create({
-    data: { email: email.trim().toLowerCase(), passwordHash: await hashPassword(password), role: 'admin' },
+  const passwordHash = await hashPassword(password.data);
+  const created = await serializable(async (tx) => {
+    if (await tx.user.count() > 0) return false;
+    await tx.user.create({ data: { email: email.data, passwordHash, role: 'admin' } });
+    return true;
   });
-  console.log('Đã tạo tài khoản admin', email);
+  console.log(created ? 'Đã tạo tài khoản admin' : 'Đã có tài khoản, bỏ qua seed admin');
 }
 
 main()
-  .catch((err) => {
-    console.error(err);
+  .catch(() => {
+    console.error('Không tạo được tài khoản admin. Kiểm tra kết nối cơ sở dữ liệu và chạy lại.');
     process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());

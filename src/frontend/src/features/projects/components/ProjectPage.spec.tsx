@@ -115,6 +115,33 @@ describe('ProjectPage', () => {
     expect(revoke).toHaveBeenCalledWith('p1', 'u3')
   })
 
+  it('chia sẻ chặn email và quyền sai, gắn lỗi 422 vào ô email', async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'o@x.com', role: 'staff' } })
+    vi.spyOn(sharingApi, 'list').mockResolvedValue([])
+    vi.spyOn(sharingApi, 'audit').mockResolvedValue([])
+    const grant = vi.spyOn(sharingApi, 'grant').mockRejectedValue(Object.assign(new Error('422'), {
+      isAxiosError: true,
+      response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: 'Bad input',
+        details: [{ path: 'email', message: 'Chọn lại email' }],
+      } } },
+    }))
+    const { root } = await openProject()
+    await click(button(root, 'Chia sẻ'))
+    const email = root.querySelector<HTMLInputElement>('input[name="shareEmail"]')!
+    const level = root.querySelector<HTMLSelectElement>('.share-dialog select')!
+    await setValue(email, 'ban@')
+    await setValue(level, 'admin')
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    expect(level.getAttribute('aria-invalid')).toBe('true')
+    expect(button(root, 'Cấp quyền').disabled).toBe(true)
+    expect(grant).not.toHaveBeenCalled()
+    await setValue(email, 'ban@x.com')
+    await setValue(level, 'edit')
+    await click(button(root, 'Cấp quyền'))
+    await flush()
+    expect(document.getElementById(email.getAttribute('aria-describedby')!)?.textContent).toBe('Chọn lại email')
+  })
+
   it('hộp thoại hiện lỗi 403 từ canGrant', async () => {
     useAuthStore.setState({ user: { id: 'u1', email: 'o@x.com', role: 'staff' } })
     vi.spyOn(sharingApi, 'list').mockResolvedValue([])
@@ -146,6 +173,69 @@ describe('ProjectPage', () => {
     await flush()
     expect(save).toHaveBeenCalledWith('p1', useSchemaStore.getState().project, 1)
     expect(root.textContent).not.toContain('Chưa lưu')
+  })
+
+  it('Heading từ chối êf, giữ level hợp lệ và Lưu chỉ gửi số', async () => {
+    const save = vi.spyOn(projectsApi, 'save').mockResolvedValue(detail({ version: 2 }))
+    const { root } = await openProject('/projects/p1/design')
+    await act(async () => useSchemaStore.getState().add('p1', null, 'Heading'))
+    const level = root.querySelector<HTMLInputElement>('#prop-level')!
+    await setValue(level, '6')
+    const heading = () => useSchemaStore.getState().project.pages[0].components.at(-1)
+    expect(heading()?.props.level).toBe(6)
+
+    for (const invalid of ['êf', '1.5', '0', '7', '1e999']) {
+      await setValue(level, invalid)
+      expect(level.getAttribute('aria-invalid')).toBe('true')
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain('từ 1 đến 6')
+      expect(heading()?.props.level).toBe(6)
+    }
+    expect(button(root, 'Lưu').disabled).toBe(false)
+    await click(button(root, 'Lưu'))
+    await flush()
+    expect(save.mock.calls[0][1].pages[0].components.at(-1)?.props.level).toBe(6)
+  })
+
+  it('chặn Lưu khi tên field sai nhưng lưu được enum chưa có lựa chọn', async () => {
+    const save = vi.spyOn(projectsApi, 'save').mockResolvedValue(detail({ version: 2 }))
+    const { root } = await openProject()
+    const name = root.querySelector<HTMLInputElement>('input[aria-label="Tên field"]')!
+    await setValue(name, 'a'.repeat(51))
+    expect(button(root, 'Lưu').disabled).toBe(true)
+    await click(root.querySelector<HTMLButtonElement>('#project-save-issues button')!)
+    expect(root.querySelector('#project-save-issues')?.textContent).toContain('Data › Student › Field thứ 1')
+    expect(await useProjectSession.getState().save()).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+
+    await setValue(name, 'a'.repeat(50))
+    await setValue(root.querySelector<HTMLSelectElement>('select[aria-label^="Kiểu của"]')!, 'enum')
+    expect(button(root, 'Lưu').disabled).toBe(false)
+    await click(button(root, 'Lưu'))
+    await flush()
+    expect(save.mock.calls[0][1].entities[0].fields[0].options).toEqual([])
+  })
+
+  it('lỗi 422 khi Lưu nằm cạnh field, không hiện đường dẫn kỹ thuật', async () => {
+    vi.spyOn(projectsApi, 'save').mockRejectedValue(Object.assign(new Error('422'), {
+      isAxiosError: true,
+      response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: 'Validation failed',
+        details: [{ path: 'body.schema.entities.0.fields.0.name', message: 'Tên field đã được dùng' }],
+      } } },
+    }))
+    const { root } = await openProject()
+    const name = root.querySelector<HTMLInputElement>('input[aria-label="Tên field"]')!
+    await setValue(name, 'newName')
+    await click(button(root, 'Lưu'))
+    await flush()
+    const id = name.getAttribute('aria-describedby')!
+    expect(document.getElementById(id)?.textContent).toBe('Tên field đã được dùng')
+    expect(root.textContent).not.toContain('schema.entities.0')
+    expect(root.textContent).not.toContain('Validation failed')
+    expect(button(root, 'Lưu').disabled).toBe(true)
+    expect(await useProjectSession.getState().save()).toBe(false)
+    await setValue(name, 'otherName')
+    expect(button(root, 'Lưu').disabled).toBe(false)
+    expect(name.getAttribute('aria-invalid')).not.toBe('true')
   })
 
   it('409 báo dự án đã bị thay đổi và Tải lại nạp bản server', async () => {
@@ -242,6 +332,18 @@ describe('ProjectsPage', () => {
     expect(create).toHaveBeenCalledWith('Mới', 'w1')
   })
 
+  it('tên project nhận 60 ký tự và báo ngay ở ký tự thứ 61', async () => {
+    vi.spyOn(projectsApi, 'list').mockResolvedValue({ data: [], meta: { total: 0, page: 1, pageSize: 50 } })
+    const { root } = await openProject('/projects')
+    const input = root.querySelector<HTMLInputElement>('input[name="name"]')!
+    await setValue(input, 'a'.repeat(61))
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(button(root, 'Tạo project').disabled).toBe(true)
+    await setValue(input, 'a'.repeat(60))
+    expect(input.getAttribute('aria-invalid')).not.toBe('true')
+    expect(button(root, 'Tạo project').disabled).toBe(false)
+  })
+
   it('tạo project mới rồi chuyển sang màn hình project', async () => {
     vi.spyOn(projectsApi, 'list').mockResolvedValue({ data: [], meta: { page: 1, pageSize: 50, total: 0 } })
     const create = vi.spyOn(projectsApi, 'create').mockResolvedValue(detail({ id: 'new-id' }))
@@ -249,8 +351,7 @@ describe('ProjectsPage', () => {
     const { root, router } = await openProject('/projects')
     expect(root.textContent).toContain('Chưa có project nào')
 
-    await click(button(root, 'Tạo project'))
-    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Nhập tên project')
+    expect(button(root, 'Tạo project').disabled).toBe(true)
     expect(create).not.toHaveBeenCalled()
 
     await setValue(root.querySelector<HTMLInputElement>('input[name="name"]')!, '  Shop  ')

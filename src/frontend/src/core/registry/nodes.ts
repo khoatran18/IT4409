@@ -39,7 +39,7 @@ export function listNodes(): NodeDef[] {
 }
 
 function isBlank(value: unknown): boolean {
-  return value === undefined || value === null || value === ''
+  return value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
 }
 
 export function defaultConfig(type: string): Record<string, unknown> {

@@ -1,41 +1,51 @@
 import { useState, type CSSProperties } from 'react'
-import { useFire, usePageState } from '../runtime/PageState'
-import { list, str, type Props } from '../runtime/props'
+import { findEntity } from '../lib/entities'
+import { hasControlCharacters, isRecordId, MAX_STRING_LENGTH } from '../lib/fields'
+import { fieldErrorStyle } from '../lib/useFormValidation'
+import { useFire, usePageFieldError, usePageState } from '../runtime/PageState'
+import { hasInvalidStrings, isStringList, str, type Props } from '../runtime/props'
+import InvalidComponent from './InvalidComponent'
 import RefSelect from './RefSelect'
 
 const fieldStyle: CSSProperties = { display: 'grid', gap: 4, fontSize: 14 }
 
-/** Lựa chọn lấy từ `options` hoặc, nếu chọn entity, từ bản ghi của entity đó (giá trị là id, nhãn là displayField). */
-export default function Select({ props, events }: { props: Props; events?: Record<string, string> }) {
+export default function Select({ props, events }: { props?: Props | null; events?: Record<string, string> }) {
   const { values, setValue } = usePageState()
   const fire = useFire(events)
   const [local, setLocal] = useState('')
-  const field = str(props.bindField)
+  const field = str(props?.bindField)
   const value = field ? str(values[field]) : local
-  const options = list(props.options)
-  const entity = str(props.entity)
+  const options = props?.options === undefined ? [] : props.options
+  const entity = str(props?.entity)
+  const validOptions = isStringList(options) && options.length <= 100 && new Set(options).size === options.length &&
+    options.every((option) => option.trim() && option.length <= MAX_STRING_LENGTH && !hasControlCharacters(option))
+  const fromEntity = validOptions && options.length === 0
+  const validValue = (next: string) => !next || (fromEntity ? isRecordId(next) : validOptions && options.includes(next))
+  const error = validValue(value) ? '' : 'Giá trị không hợp lệ'
+  const feedback = usePageFieldError(error)
+
+  if (!validOptions || hasInvalidStrings(props?.entity, props?.label, props?.bindField) || (fromEntity && !findEntity(entity))) {
+    return <InvalidComponent name="Ô lựa chọn" />
+  }
 
   function change(next: string) {
     if (field) setValue(field, next)
     else setLocal(next)
-    fire('onChange', { values: field ? { ...values, [field]: next } : values })
+    if (validValue(next)) fire('onChange', { values: field ? { ...values, [field]: next } : values, correctedField: feedback.id })
   }
 
   return (
     <label style={fieldStyle}>
-      {str(props.label) && <span>{str(props.label)}</span>}
-      {options.length === 0 && entity ? (
-        <RefSelect entity={entity} value={value} onChange={change} />
+      {str(props?.label) && <span>{str(props?.label)}</span>}
+      {fromEntity ? (
+        <RefSelect {...feedback.attrs} entity={entity} value={value} onChange={change} />
       ) : (
-        <select value={value} onChange={(e) => change(e.target.value)}>
+        <select {...feedback.attrs} value={value} onChange={(event) => change(event.target.value)}>
           <option value="">-- chọn --</option>
-          {options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
+          {options.map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
       )}
+      {error && <span id={feedback.id} style={fieldErrorStyle}>{error}</span>}
     </label>
   )
 }

@@ -1,25 +1,40 @@
-import { Transform } from 'class-transformer';
+import { ValidateBy } from 'class-validator';
+import { z } from 'zod';
 import {
-  IsEmail,
-  IsString,
-  Matches,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
+  BcryptPassword,
+  NormalizedEmail,
+} from '../../../common/validation/fields';
+import { UNSAFE_DOTENV_CHARS } from '../../../generator/helpers/field';
+
+function SafeEnvValue(): PropertyDecorator {
+  // Dùng cùng quy tắc với bộ sinh .env để lỗi hiện ngay tại ô nhập.
+  return ValidateBy({
+    name: 'safeEnvValue',
+    validator: {
+      validate: (value: unknown) =>
+        typeof value === 'string' && !UNSAFE_DOTENV_CHARS.test(value),
+      defaultMessage: () =>
+        "Không được chứa dấu ', dấu \\ hoặc ký tự điều khiển",
+    },
+  });
+}
+
+// Seed trong app sinh ra cũng đọc email bằng z.email().
+const generatedEmail = z.email();
 
 export class GenerateDto {
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
-  @IsEmail({}, { message: 'Email không đúng định dạng' })
-  @MaxLength(254)
+  @NormalizedEmail()
+  @SafeEnvValue()
+  @ValidateBy({
+    name: 'generatedEmail',
+    validator: {
+      validate: (value: unknown) => generatedEmail.safeParse(value).success,
+      defaultMessage: () => 'Email admin không đúng định dạng',
+    },
+  })
   adminEmail: string;
 
-  @IsString()
-  @MinLength(8, { message: 'Mật khẩu cần ít nhất 8 ký tự' })
-  @MaxLength(128)
-  @Matches(/^[^'\\\p{Cc}]*$/u, {
-    message: "Mật khẩu không được chứa dấu ' , dấu \\ hoặc ký tự điều khiển",
-  })
+  @BcryptPassword()
+  @SafeEnvValue()
   adminPassword: string;
 }

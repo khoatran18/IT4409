@@ -40,3 +40,9 @@ export async function flush(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 }
+
+export async function blur(el: HTMLElement): Promise<void> {
+  await act(async () => {
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  })
+}

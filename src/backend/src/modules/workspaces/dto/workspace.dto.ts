@@ -1,37 +1,27 @@
 import { Transform } from 'class-transformer';
 import {
-  IsEmail,
   IsIn,
   IsNotEmpty,
-  IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-
-const normalizeEmail = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim().toLowerCase() : value;
+import { UserLookupDto } from '../../../common/validation/fields';
 
 export class CreateWorkspaceDto {
-  @IsString()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({ message: 'Tên workspace phải là văn bản' })
   @IsNotEmpty({ message: 'Tên workspace không được để trống' })
-  @MaxLength(100)
+  @MaxLength(100, { message: 'Tên workspace tối đa 100 ký tự' })
   name: string;
 }
 
-/** Chỉ định người dùng bằng `userId` hoặc `email` (giao diện chỉ biết email) */
-export class AddMemberDto {
-  @ValidateIf((o: AddMemberDto) => !o.email)
-  @IsUUID()
-  userId?: string;
-
-  @ValidateIf((o: AddMemberDto) => !o.userId)
-  @Transform(normalizeEmail)
-  @IsEmail({}, { message: 'Email không đúng định dạng' })
-  email?: string;
-
-  @IsOptional()
-  @IsIn(['admin', 'staff', 'user'])
+export class AddMemberDto extends UserLookupDto {
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsIn(['admin', 'staff', 'user'], {
+    message: 'Role phải là admin, staff hoặc user',
+  })
   role?: 'admin' | 'staff' | 'user';
 }

@@ -39,12 +39,23 @@ describe('WorkspacesPage', () => {
   it('admin tạo workspace mới', async () => {
     const create = vi.spyOn(workspacesApi, 'create').mockResolvedValue(workspace)
     const root = await open()
-    await click(button(root, 'Tạo Workspace'))
-    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Nhập tên Workspace')
+    expect(button(root, 'Tạo Workspace').disabled).toBe(true)
     await setValue(root.querySelector<HTMLInputElement>('input[name="workspaceName"]')!, ' Nhóm B ')
     await click(button(root, 'Tạo Workspace'))
     await flush()
     expect(create).toHaveBeenCalledWith('Nhóm B')
+  })
+
+  it('tên Workspace nhận 100 ký tự kể cả emoji, chặn tên rỗng và quá dài', async () => {
+    const root = await open()
+    const input = root.querySelector<HTMLInputElement>('input[name="workspaceName"]')!
+    for (const invalid of ['   ', '😀'.repeat(101)]) {
+      await setValue(input, invalid)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      expect(button(root, 'Tạo Workspace').disabled).toBe(true)
+    }
+    await setValue(input, '😀'.repeat(100))
+    expect(button(root, 'Tạo Workspace').disabled).toBe(false)
   })
 
   it('không phải admin thì không có form tạo và không quản lý thành viên', async () => {
@@ -68,6 +79,32 @@ describe('WorkspacesPage', () => {
     await click(button(root, 'Gỡ staff@x.com'))
     await flush()
     expect(remove).toHaveBeenCalledWith('w1', 'm1')
+  })
+
+  it('thêm thành viên khóa email và role sai, giữ lỗi 422 cạnh role', async () => {
+    const add = vi.spyOn(workspacesApi, 'addMember').mockRejectedValue(Object.assign(new Error('422'), {
+      isAxiosError: true,
+      response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: 'Bad input',
+        details: [{ path: 'role', message: 'Chọn lại vai trò' }],
+      } } },
+    }))
+    const root = await open('/workspaces/w1')
+    const email = root.querySelector<HTMLInputElement>('input[name="memberEmail"]')!
+    const role = root.querySelector<HTMLSelectElement>('.workspace-members form select')!
+    const submit = button(root, 'Thêm thành viên')
+    await setValue(email, 'u@x')
+    await setValue(role, 'admin')
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    expect(role.getAttribute('aria-invalid')).toBe('true')
+    expect(submit.disabled).toBe(true)
+    expect(add).not.toHaveBeenCalled()
+    await setValue(email, 'u@x.com')
+    await setValue(role, 'user')
+    await click(submit)
+    await flush()
+    expect(document.getElementById(role.getAttribute('aria-describedby')!)?.textContent).toBe('Chọn lại vai trò')
+    await setValue(role, 'staff')
+    expect(submit.disabled).toBe(false)
   })
 
   it('hiện lỗi từ server khi thêm thành viên', async () => {

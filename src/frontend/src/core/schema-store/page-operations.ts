@@ -1,6 +1,7 @@
 import type { ComponentNode, Entity, Page, ProjectSchema, Workflow } from '@codeflow/schema'
 import { defaultProps } from '../registry'
 import { nextComponentId } from './operations'
+import { isPageRoute, LIMITS, nameError, textError } from '../../shared/validation'
 import { ROUTE_PATTERN } from './identifier'
 
 /** Route cố định của app sinh ra; page tùy biến không được dùng. */
@@ -29,13 +30,18 @@ function nextNumber(ids: string[], prefix: string): number {
   return max + 1
 }
 
+const normalizeRoute = (route: string) => route.toLowerCase().replace(/:[^/]+/g, ':')
+
 /** null nếu route hợp lệ; `exceptPageId` là page đang được sửa (không tính là trùng với chính nó). */
 export function validateRoute(project: ProjectSchema, route: string, exceptPageId?: string): string | null {
+  const format = textError(route, LIMITS.pageRoute)
+  if (format) return format
   if (!route.startsWith('/')) return 'Route phải bắt đầu bằng "/"'
   if (/\s/.test(route)) return 'Route không được chứa khoảng trắng'
   if (!ROUTE_PATTERN.test(route)) return 'Route chỉ gồm chữ không dấu, số và các ký tự - _ / : .'
-  if (RESERVED_ROUTES.includes(route)) return `Route "${route}" dành riêng cho ứng dụng`
-  if (project.pages.some((p) => p.id !== exceptPageId && p.route === route)) return `Route "${route}" đã được dùng`
+  if (!isPageRoute(route)) return 'Đường dẫn trang không hợp lệ'
+  if (RESERVED_ROUTES.includes(route.toLowerCase())) return `Route "${route}" dành riêng cho ứng dụng`
+  if (project.pages.some((p) => p.id !== exceptPageId && normalizeRoute(p.route) === normalizeRoute(route))) return `Route "${route}" đã được dùng`
   return null
 }
 
@@ -80,9 +86,14 @@ export function removePage(project: ProjectSchema, id: string): PageResult & { d
   }
 }
 
+export function pageTitleError(title: string): string | undefined {
+  return nameError(title, LIMITS.pageTitle)
+}
+
 export function renamePage(project: ProjectSchema, id: string, title: string): PageResult {
   if (!project.pages.some((p) => p.id === id)) return reject(project, 'Không tìm thấy trang')
-  if (title.trim() === '') return reject(project, 'Tên trang không được để trống')
+  const error = pageTitleError(title)
+  if (error) return reject(project, error)
   return { project: updatePage(project, id, { title: title.trim() }) }
 }
 

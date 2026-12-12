@@ -53,7 +53,44 @@ describe('UsersPage', () => {
     await setValue(root.querySelector<HTMLInputElement>('input[name="accountPassword"]')!, '123')
     await click(button(root, 'Tạo tài khoản'))
     expect(create).not.toHaveBeenCalled()
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain('8 ký tự')
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('8 byte')
+  })
+
+  it('email sai, role ngoài danh sách và mật khẩu quá 72 byte khóa nút tạo', async () => {
+    const root = await open()
+    const email = root.querySelector<HTMLInputElement>('input[name="accountEmail"]')!
+    const password = root.querySelector<HTMLInputElement>('input[name="accountPassword"]')!
+    const role = root.querySelector<HTMLSelectElement>('select[name="accountRole"]')!
+    await setValue(email, 'n@-x.com')
+    await setValue(password, '😀'.repeat(19))
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    expect(password.getAttribute('aria-invalid')).toBe('true')
+    expect(button(root, 'Tạo tài khoản').disabled).toBe(true)
+    await setValue(email, 'n@x.com')
+    await setValue(password, '😀'.repeat(18))
+    expect(button(root, 'Tạo tài khoản').disabled).toBe(false)
+    await setValue(role, 'superadmin')
+    expect(role.getAttribute('aria-invalid')).toBe('true')
+    expect(button(root, 'Tạo tài khoản').disabled).toBe(true)
+    await setValue(role, 'staff')
+    expect(button(root, 'Tạo tài khoản').disabled).toBe(false)
+  })
+
+  it('lỗi 422 gắn cạnh ô mật khẩu và dịch thông báo mặc định', async () => {
+    vi.spyOn(usersApi, 'create').mockRejectedValue(Object.assign(new Error('422'), {
+      isAxiosError: true,
+      response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: 'Bad input',
+        details: [{ path: 'body.password', message: 'password must be shorter than or equal to 72 characters' }],
+      } } },
+    }))
+    const root = await open()
+    const password = root.querySelector<HTMLInputElement>('input[name="accountPassword"]')!
+    await setValue(root.querySelector<HTMLInputElement>('input[name="accountEmail"]')!, 'n@x.com')
+    await setValue(password, 'password123')
+    await click(button(root, 'Tạo tài khoản'))
+    await flush()
+    expect(document.getElementById(password.getAttribute('aria-describedby')!)?.textContent).toBe('Tối đa 72 ký tự')
+    expect(root.textContent).not.toContain('Bad input')
   })
 
   it('tạo tài khoản admin mới', async () => {

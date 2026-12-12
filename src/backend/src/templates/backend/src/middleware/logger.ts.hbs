@@ -14,7 +14,7 @@ export function logger(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Request-Id', requestId);
   res.on('finish', () => {
     console.log(
-      `${requestId} ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - startedAt}ms`,
+      `${requestId} ${req.method} ${req.path} ${res.statusCode} ${Date.now() - startedAt}ms`,
     );
   });
   next();

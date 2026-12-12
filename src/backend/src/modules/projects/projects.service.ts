@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { createEmptyProject, projectSchema } from '@codeflow/schema';
+import type { ProjectSchema } from '@codeflow/schema';
 import { ApiException } from '../../common/filters/all-exceptions.filter';
 import { Paginated } from '../../common/interceptors/response.interceptor';
 import {
@@ -16,6 +16,7 @@ import {
 import { AuthUser } from '../../common/types';
 import type { Prisma, Project } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { validateDraft } from '../../schema-validator';
 
 type ProjectSummary = Omit<Project, 'schema'> & { access: AccessLevel };
 type ProjectWithAccess = Project & { access: AccessLevel };
@@ -59,13 +60,14 @@ export class ProjectsService {
   }
 
   async create(user: AuthUser, name: string, workspaceId?: string) {
+    const schema = parseDraft({ meta: { name } }, true);
     if (workspaceId) await this.assertCanUseWorkspace(user, workspaceId);
     const project = await this.prisma.project.create({
       data: {
         name,
         ownerId: user.id,
         workspaceId,
-        schema: createEmptyProject(name) as unknown as Prisma.InputJsonObject,
+        schema: schema as unknown as Prisma.InputJsonObject,
       },
     });
     return { ...project, access: 'edit' as const };
@@ -80,33 +82,31 @@ export class ProjectsService {
   }
 
   async save(user: AuthUser, id: string, schema: unknown, version: number) {
-    await this.findAccessible(user, id, 'edit');
+    const parsed = parseDraft(schema);
 
-    const parsed = projectSchema.safeParse(schema);
-    if (!parsed.success) {
-      throw new ApiException(
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'Schema không hợp lệ',
-        parsed.error.issues.map((issue) => ({
-          path: ['schema', ...issue.path].join('.'),
-          message: issue.message,
-        })),
-      );
-    }
-
-    const updated = await this.prisma.project.updateMany({
-      where: { id, version },
-      data: {
-        name: parsed.data.meta.name,
-        schema: parsed.data as unknown as Prisma.InputJsonObject,
-        version: { increment: 1 },
-      },
+    // Khóa dòng project rồi mới kiểm tra quyền và ghi: thu hồi quyền chạy cùng lúc (grants dùng cùng khóa)
+    // không thể lọt giữa bước kiểm tra và bước ghi.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${id} FOR UPDATE`;
+      const found = await this.findWithAccess(user, id, tx);
+      if (!found) throw new NotFoundException('Không tìm thấy project');
+      if (!hasProjectAccess(user, found.project, 'edit', found.access)) {
+        throw new ForbiddenException('Không đủ quyền sửa project này');
+      }
+      const updated = await tx.project.updateMany({
+        where: { id, version },
+        data: {
+          name: parsed.meta.name,
+          schema: parsed as unknown as Prisma.InputJsonObject,
+          version: { increment: 1 },
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException(
+          'Project đã được thay đổi ở nơi khác, hãy tải lại',
+        );
+      }
     });
-    if (updated.count === 0) {
-      throw new ConflictException(
-        'Project đã được thay đổi ở nơi khác, hãy tải lại',
-      );
-    }
     return this.findAccessible(user, id, 'edit');
   }
 
@@ -117,8 +117,12 @@ export class ProjectsService {
   }
 
   /** Project kèm quyền thực tế của user; null nếu không xem được. */
-  async findWithAccess(user: AuthUser, id: string) {
-    const found = await this.prisma.project.findUnique({
+  async findWithAccess(
+    user: AuthUser,
+    id: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    const found = await db.project.findUnique({
       where: { id },
       include: { grants: { where: { userId: user.id } } },
     });
@@ -152,4 +156,22 @@ export class ProjectsService {
     }
     return { ...found.project, access: found.access };
   }
+}
+
+function parseDraft(input: unknown, create = false): ProjectSchema {
+  const parsed = validateDraft(input);
+  if ('schema' in parsed) return parsed.schema;
+  throw new ApiException(
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    'Dự án có thông tin không hợp lệ',
+    parsed.errors.map(({ path, message }) => ({
+      path:
+        create && path === 'meta.name'
+          ? 'name'
+          : ['schema', path.replace(/\[(\d+)\]/g, '.$1')]
+              .filter(Boolean)
+              .join('.'),
+      message,
+    })),
+  );
 }

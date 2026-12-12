@@ -16,7 +16,6 @@ export type RangeKey = keyof typeof MIDDLEWARE_RANGES
 export const ACCESS_TTL_OPTIONS = ['5m', '15m', '30m', '1h', '2h'] as const
 export const REFRESH_TTL_OPTIONS = ['1d', '7d', '14d', '30d'] as const
 
-const ORIGIN_PATTERN = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/
 
 /** Cấu hình middleware đầy đủ (project cũ chưa có thì dùng mặc định). */
 export function middlewareOf(project: ProjectSchema): ResolvedMiddleware {
@@ -48,11 +47,24 @@ export function setMiddlewareNumber(
   return patchMiddleware(project, key, { [field]: clamped } as Partial<ResolvedMiddleware[typeof key]>)
 }
 
+export function validOrigin(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value &&
+      url.hostname.split('.').every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part))
+  } catch {
+    return false
+  }
+}
+
 /** Lỗi của origin CORS, `null` nếu hợp lệ. */
 export function originError(project: ProjectSchema, value: string): string | null {
   if (value === '') return 'Origin không được để trống'
-  if (!ORIGIN_PATTERN.test(value)) return 'Dạng https://ten-mien hoặc http://localhost:5173, không có / cuối'
-  if (middlewareOf(project).cors.origins.includes(value)) return `Origin "${value}" đã có`
+  const { origins } = middlewareOf(project).cors
+  if (origins.includes(value)) return `Origin "${value}" đã có`
+  const { success, error } = middlewareSchema.shape.cors.safeParse({ origins: [...origins, value] })
+  if (!success && error.issues[0]?.code === 'too_big') return 'Tối đa 10 địa chỉ'
+  if (!success || !validOrigin(value)) return 'Dạng https://ten-mien hoặc http://localhost:5173, không có / cuối'
   return null
 }
 

@@ -1,9 +1,10 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { GroupStat } from '../api/types'
 import { errorMessage } from '../api/errors'
 import { findEntity } from '../lib/entities'
 import { singleFilter } from '../lib/filters'
-import { oneOf, str, type Props } from '../runtime/props'
+import InvalidComponent from './InvalidComponent'
+import { hasInvalidOptions, hasInvalidStrings, oneOf, str, type Props } from '../runtime/props'
 
 const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const
 const KINDS = ['bar', 'pie', 'line'] as const
@@ -107,24 +108,36 @@ function Line({ data }: { data: GroupStat[] }) {
 }
 
 /** Biểu đồ: gọi `/<entity>/stats/group` rồi vẽ cột ngang, tròn hoặc đường bằng HTML/SVG thuần. */
-export default function Chart({ props }: { props: Props }) {
-  const info = findEntity(str(props.entity))
-  const by = str(props.groupBy)
-  const metric = oneOf(props.metric, METRICS, 'count')
-  const field = str(props.field)
-  const kind = oneOf(props.chartType, KINDS, 'bar')
-  const filterField = str(props.filterField)
-  const filterValue = str(props.filterValue)
+export default function Chart({ props }: { props?: Props | null }) {
+  const info = findEntity(str(props?.entity))
+  const by = str(props?.groupBy)
+  const metric = oneOf(props?.metric, METRICS, 'count')
+  const field = str(props?.field)
+  const kind = oneOf(props?.chartType, KINDS, 'bar')
+  const filterField = str(props?.filterField)
+  const filterValue = str(props?.filterValue)
   const [data, setData] = useState<GroupStat[] | undefined>(undefined)
   const [error, setError] = useState('')
 
+  const invalid = hasInvalidOptions(props?.metric, METRICS) || hasInvalidOptions(props?.chartType, KINDS) ||
+    hasInvalidStrings(props?.entity, props?.field, props?.filterField, props?.filterValue, props?.title) ||
+    (metric !== 'count' && !info?.fields.some((item) => item.name === field && item.type === 'number')) || !info?.fields.some((item) => item.name === by && ['enum', 'ref', 'boolean', 'string', 'date'].includes(item.type))
+  const filter = useMemo(
+    () => info ? singleFilter(info.fields, filterField, filterValue) : undefined,
+    [info, filterField, filterValue],
+  )
+  const invalidFilter = Boolean(filterField || filterValue) && !filter
+
   useEffect(() => {
-    if (!info) return
+    if (!info || invalid || invalidFilter) return
     let cancelled = false
     info.api
-      .statsBy({ by, metric, field: metric === 'count' ? undefined : field, filter: singleFilter(info.fields, filterField, filterValue) })
+      .statsBy({ by, metric, field: metric === 'count' ? undefined : field, filter })
       .then((result) => {
-        if (!cancelled) setData(result)
+        if (!cancelled) {
+          if (Array.isArray(result)) setData(result)
+          else setError('Không đọc được dữ liệu biểu đồ')
+        }
       })
       .catch((e: unknown) => {
         if (!cancelled) setError(errorMessage(e))
@@ -132,10 +145,10 @@ export default function Chart({ props }: { props: Props }) {
     return () => {
       cancelled = true
     }
-  }, [info, by, metric, field, filterField, filterValue])
+  }, [info, by, metric, field, filter, invalid, invalidFilter])
 
-  if (!info) return <p style={errorStyle}>Chart: entity "{str(props.entity)}" không tồn tại</p>
-  const title = str(props.title)
+  if (!info || invalid || invalidFilter) return <InvalidComponent name="Biểu đồ" />
+  const title = str(props?.title)
   return (
     <figure style={boxStyle}>
       {title && <figcaption style={titleStyle}>{title}</figcaption>}

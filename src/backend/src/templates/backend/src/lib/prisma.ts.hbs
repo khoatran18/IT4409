@@ -3,5 +3,13 @@ import { env } from '../config/env';
 import { PrismaClient } from '../generated/prisma/client';
 
 export const prisma = new PrismaClient({
+{{#if (eq db.id "postgres")}}
+  adapter: new PrismaPg({
+    connectionString: env.DATABASE_URL,
+    connectionTimeoutMillis: 3_000,
+    statement_timeout: 5_000,
+  }),
+{{else}}
   adapter: {{{deploy.db.driver.adapter}}},
+{{/if}}
 });

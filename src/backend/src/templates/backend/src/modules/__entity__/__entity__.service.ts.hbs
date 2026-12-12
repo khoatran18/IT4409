@@ -1,7 +1,8 @@
 import { Prisma } from '../../generated/prisma/client';
+import { escapeLike, isRecordId } from '../../lib/input';
 import { prisma } from '../../lib/prisma';
 import { HttpError } from '../../middleware/errorHandler';
-import { buildFilter, MAX_GROUPS, parseGroupQuery, parseStatsQuery, type FilterSpecs, type Metric } from '../../lib/filter';
+import { assertStatsKeys, buildFilter, MAX_GROUPS, parseGroupQuery, parseStatsQuery, type FilterSpecs, type Metric } from '../../lib/filter';
 import { parseSort, type ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 {{#if (hasHooks entity)}}
@@ -9,6 +10,9 @@ import { runHook } from '../../workflows';
 {{/if}}
 {{#if (usesOwnerScope entity)}}
 import { ownerScope } from '../../lib/scope';
+{{/if}}
+{{#if (refFields entity)}}
+import { can } from '../auth/permissions';
 {{/if}}
 import type { {{entity.pascal}}Input } from './{{entity.kebab}}.schema';
 
@@ -24,7 +28,7 @@ const SORTABLE = [
 /** Field lọc được bằng `filter[...]`; field ref lọc theo `<tên>Id` như khi sort */
 const FILTERABLE: FilterSpecs = {
 {{#each entity.fields}}
-  {{json (columnName this)}}: {{#if ref}}{ kind: 'ref' }{{else if (eq type "text")}}{ kind: 'string' }{{else if (eq type "enum")}}{ kind: 'enum', options: {{json options}} }{{else}}{ kind: {{json type}} }{{/if}},
+  {{json (columnName this)}}: {{#if ref}}{ kind: 'ref' }{{else if (eq type "text")}}{ kind: 'string', maxLength: 65535 }{{else if (eq type "enum")}}{ kind: 'enum', options: {{json options}} }{{else}}{ kind: {{json type}} }{{/if}},
 {{/each}}
   createdAt: { kind: 'date' },
   updatedAt: { kind: 'date' },
@@ -38,6 +42,16 @@ const NUMERIC = [
 {{/if}}
 {{/each}}
 ] as const;
+
+const NULLABLE_NUMERIC: readonly string[] = [
+{{#each entity.fields}}
+{{#if (eq type "number")}}
+{{#unless required}}
+  {{json name}},
+{{/unless}}
+{{/if}}
+{{/each}}
+];
 
 const SEARCHABLE = [
 {{#each entity.fields}}
@@ -54,17 +68,17 @@ const SEARCHABLE = [
 /** Bản ghi liên quan trả về dạng rút gọn `{ id, label }`, label là displayField của entity đích */
 const include = {
 {{#each (refFields entity)}}
-  {{field.name}}: { select: { id: true{{#unless (eq field.ref.displayField "id")}}, {{field.ref.displayField}}: true{{/unless}} } },
+  {{field.name}}: { select: { id: true{{#if target.ownerOnly}}, ownerId: true{{/if}}{{#unless (eq field.ref.displayField "id")}}, {{field.ref.displayField}}: true{{/unless}} } },
 {{/each}}
 } satisfies Prisma.{{entity.pascal}}Include;
 
 type Row = Prisma.{{entity.pascal}}GetPayload<{ include: typeof include }>;
 
-function present({ {{#each (refFields entity)}}{{field.name}}, {{/each}}...rest }: Row) {
+function present({ {{#each (refFields entity)}}{{field.name}}, {{/each}}...rest }: Row, user: AuthUser) {
   return {
     ...rest,
 {{#each (refFields entity)}}
-    {{field.name}}: {{field.name}} && { id: {{field.name}}.id, label: String({{field.name}}.{{field.ref.displayField}}) },
+    {{field.name}}: {{field.name}} && can(user.role, {{json target.name}}, 'read'){{#if target.ownerOnly}} && (user.role === 'admin' || {{field.name}}.ownerId === user.id){{/if}} ? { id: {{field.name}}.id, label: String({{field.name}}.{{field.ref.displayField}}) } : null,
 {{/each}}
   };
 }
@@ -74,7 +88,7 @@ async function assertRefsExist(input: {{entity.pascal}}Input, user: AuthUser) {
   const missing: { path: string; message: string }[] = [];
 {{#each (refFields entity)}}
   if (input.{{field.ref.idName}}) {
-    const found = await prisma.{{target.camel}}.findFirst({
+    const found = can(user.role, {{json target.name}}, 'read') && await prisma.{{target.camel}}.findFirst({
       where: { id: input.{{field.ref.idName}}{{#if target.ownerOnly}}, ...ownerScope(user){{/if}} },
       select: { id: true },
     });
@@ -102,10 +116,11 @@ function scopedWhere(filter: unknown, user: AuthUser): Prisma.{{entity.pascal}}W
 export async function list{{entity.pascal}}({ page, pageSize, sort, q, filter }: ListQuery, user: AuthUser) {
   const search = (
     q && SEARCHABLE.length > 0
-      ? { OR: SEARCHABLE.map((field) => ({ [field]: { contains: q{{#if (eq db.id "postgres")}}, mode: 'insensitive'{{/if}} } })) }
+      ? { OR: SEARCHABLE.map((field) => ({ [field]: { contains: escapeLike(q){{#if (eq db.id "postgres")}}, mode: 'insensitive'{{/if}} } })) }
       : {}
   ) as Prisma.{{entity.pascal}}WhereInput;
   const where: Prisma.{{entity.pascal}}WhereInput = { AND: [search, scopedWhere(filter, user)] };
+  const orderBy = parseSort(sort, SORTABLE);
   const [total, rows] = await Promise.all([
     prisma.{{entity.camel}}.count({ where }),
     prisma.{{entity.camel}}.findMany({
@@ -113,16 +128,17 @@ export async function list{{entity.pascal}}({ page, pageSize, sort, q, filter }:
 {{#if (refFields entity)}}
       include,
 {{/if}}
-      orderBy: parseSort(sort, SORTABLE),
+      orderBy,
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
   ]);
-  return { data: {{#if (refFields entity)}}rows.map(present){{else}}rows{{/if}}, meta: { page, pageSize, total } };
+  return { data: {{#if (refFields entity)}}rows.map((row) => present(row, user)){{else}}rows{{/if}}, meta: { page, pageSize, total } };
 }
 
 /** `count` đếm bản ghi; sum/avg/min/max cần `field` kiểu number. Không có bản ghi: sum là 0, còn lại null */
 export async function stats{{entity.pascal}}(query: { metric?: unknown; field?: unknown; filter?: unknown }, user: AuthUser) {
+  assertStatsKeys(query);
   const { metric, field } = parseStatsQuery(query, NUMERIC);
   const where = scopedWhere(query.filter, user);
   if (metric === 'count' || !field) {
@@ -137,10 +153,10 @@ export async function stats{{entity.pascal}}(query: { metric?: unknown; field?: 
 }
 
 /** Field gom nhóm được của `/stats/group`: enum, boolean, string, ref và date (date gom theo tháng) */
-const GROUPABLE: readonly { name: string; type: string; column: string }[] = [
+const GROUPABLE: readonly { name: string; type: string; column: string; nullable: boolean }[] = [
 {{#each entity.fields}}
 {{#if (eq type "text")}}{{else if (eq type "number")}}{{else}}
-  { name: {{json name}}, type: {{json type}}, column: {{json (columnName this)}} },
+  { name: {{json name}}, type: {{json type}}, column: {{json (columnName this)}}, nullable: {{#if required}}false{{else}}true{{/if}} },
 {{/if}}
 {{/each}}
 ];
@@ -150,6 +166,7 @@ const GROUPABLE: readonly { name: string; type: string; column: string }[] = [
 const REF_LABELS: Record<string, (ids: string[], user: AuthUser) => Promise<Map<string, string>>> = {
 {{#each (refFields entity)}}
   {{json field.name}}: async (ids, user) => {
+    if (!can(user.role, {{json target.name}}, 'read')) return new Map();
     const rows = await prisma.{{target.camel}}.findMany({
       where: { id: { in: ids }{{#if target.ownerOnly}}, ...ownerScope(user){{/if}} },
       select: { id: true{{#unless (eq field.ref.displayField "id")}}, {{field.ref.displayField}}: true{{/unless}} },
@@ -188,6 +205,7 @@ const MONTH_SCAN_LIMIT = 20000;
  * Trả tối đa MAX_GROUPS nhóm: field date gom theo tháng và xếp theo thời gian, các field khác xếp theo giá trị giảm dần.
  */
 export async function statsGroup{{entity.pascal}}(query: { by?: unknown; metric?: unknown; field?: unknown; filter?: unknown }, user: AuthUser) {
+  assertStatsKeys(query, true);
   const { by, metric, field } = parseGroupQuery(query, GROUPABLE.map((g) => g.name), NUMERIC);
   const spec = GROUPABLE.find((g) => g.name === by)!;
   const where = scopedWhere(query.filter, user);
@@ -218,11 +236,29 @@ export async function statsGroup{{entity.pascal}}(query: { by?: unknown; metric?
     return data.slice(0, MAX_GROUPS);
   }
 
-  const rows = await delegate.groupBy({
+  const order = metric === 'count' ? { _count: { id: 'desc' } } : { [`_${metric}`]: { [field!]: 'desc' } };
+  const group = (condition: unknown, take: number) => delegate.groupBy({
     by: [spec.column],
-    where,
+    where: condition,
+    take,
+    orderBy: [order, { [spec.column]: 'asc' }],
     ...(metric === 'count' ? { _count: { _all: true } } : { [`_${metric}`]: { [field!]: true } }),
   });
+  const nullable = field !== undefined && NULLABLE_NUMERIC.includes(field);
+  // Các nhóm chỉ có null xếp cuối trên cả hai DB. Bỏ null trước khi tìm nhóm có số
+  // vì PostgreSQL xếp null đầu tiên nếu sắp giảm dần.
+  const rows = await group(nullable ? { AND: [where, { [field]: { not: null } }] } : where, MAX_GROUPS);
+  if (nullable && rows.length < MAX_GROUPS) {
+    const keys = rows.map((row) => row[spec.column]);
+    const populatedKeys = keys.filter((key) => key !== null);
+    const excludePopulated = populatedKeys.length ? { [spec.column]: { notIn: populatedKeys } } : {};
+    const hasNullGroup = spec.nullable && keys.includes(null);
+    const allowedKeys = [
+      hasNullGroup ? { AND: [excludePopulated, { [spec.column]: { not: null } }] } : excludePopulated,
+      ...(populatedKeys.length && spec.nullable && !hasNullGroup ? [{ [spec.column]: null }] : []),
+    ];
+    rows.push(...await group({ AND: [where, { [field]: null }, { OR: allowedKeys }] }, MAX_GROUPS - rows.length));
+  }
   const valueOf = (row: Record<string, any>): number | null => {
     const raw = metric === 'count' ? row._count?._all : row[`_${metric}`]?.[field!];
     return raw === null || raw === undefined ? null : Number(raw);
@@ -247,16 +283,30 @@ export async function statsGroup{{entity.pascal}}(query: { by?: unknown; metric?
   return data.sort(byValueDesc).slice(0, MAX_GROUPS);
 }
 
+function assertId(id: string) {
+  if (!isRecordId(id)) throw new HttpError(404, 'NOT_FOUND', 'Không tìm thấy bản ghi');
+}
+
 export async function get{{entity.pascal}}(id: string, user: AuthUser) {
+  assertId(id);
   const record = await prisma.{{entity.camel}}.findFirst({
     where: { id{{#if entity.ownerOnly}}, ...ownerScope(user){{/if}} },
 {{#if (refFields entity)}}
     include,
 {{/if}}
   });
-  if (!record) throw new HttpError(404, 'NOT_FOUND', '{{entity.pascal}} không tồn tại');
-  return {{#if (refFields entity)}}present(record){{else}}record{{/if}};
+  if (!record) throw new HttpError(404, 'NOT_FOUND', 'Không tìm thấy bản ghi');
+  return {{#if (refFields entity)}}present(record, user){{else}}record{{/if}};
 }
+
+{{#if (refFields entity)}}
+function onRefWriteError(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+    throw new HttpError(422, 'VALIDATION_ERROR', 'Bản ghi liên quan không còn tồn tại');
+  }
+  throw error;
+}
+{{/if}}
 
 export async function create{{entity.pascal}}(input: {{entity.pascal}}Input, user: AuthUser) {
 {{#if (refFields entity)}}
@@ -267,13 +317,13 @@ export async function create{{entity.pascal}}(input: {{entity.pascal}}Input, use
 {{#if (refFields entity)}}
     include,
 {{/if}}
-  });
+  }){{#if (refFields entity)}}.catch(onRefWriteError){{/if}};
 {{#if entity.hooks.afterCreate}}
-  const created = {{#if (refFields entity)}}present(record){{else}}record{{/if}};
-  await runHook({{json entity.name}}, 'afterCreate', created, user.id);
+  const created = {{#if (refFields entity)}}present(record, user){{else}}record{{/if}};
+  await runHook({{json entity.name}}, 'afterCreate', created, user);
   return created;
 {{else}}
-  return {{#if (refFields entity)}}present(record){{else}}record{{/if}};
+  return {{#if (refFields entity)}}present(record, user){{else}}record{{/if}};
 {{/if}}
 }
 
@@ -287,38 +337,37 @@ const CLEARED = {
 };
 
 export async function update{{entity.pascal}}(id: string, input: {{entity.pascal}}Input, user: AuthUser) {
-{{#if entity.ownerOnly}}
-  await get{{entity.pascal}}(id, user);
-{{/if}}
+  assertId(id);
 {{#if (refFields entity)}}
   await assertRefsExist(input, user);
 {{/if}}
   const record = await prisma.{{entity.camel}}.update({
-    where: { id },
+    where: { id{{#if entity.ownerOnly}}, ...ownerScope(user){{/if}} },
     data: { ...CLEARED, ...input },
 {{#if (refFields entity)}}
     include,
 {{/if}}
-  });
+  }){{#if (refFields entity)}}.catch(onRefWriteError){{/if}};
 {{#if entity.hooks.afterUpdate}}
-  const updated = {{#if (refFields entity)}}present(record){{else}}record{{/if}};
-  await runHook({{json entity.name}}, 'afterUpdate', updated, user.id);
+  const updated = {{#if (refFields entity)}}present(record, user){{else}}record{{/if}};
+  await runHook({{json entity.name}}, 'afterUpdate', updated, user);
   return updated;
 {{else}}
-  return {{#if (refFields entity)}}present(record){{else}}record{{/if}};
+  return {{#if (refFields entity)}}present(record, user){{else}}record{{/if}};
 {{/if}}
 }
 
 export async function delete{{entity.pascal}}(id: string, user: AuthUser) {
+  assertId(id);
+  {{#if entity.hooks.afterDelete}}const record = {{/if}}await prisma.{{entity.camel}}.delete({
+    where: { id{{#if entity.ownerOnly}}, ...ownerScope(user){{/if}} },
 {{#if entity.hooks.afterDelete}}
-  // đọc trước khi xóa (đồng thời kiểm tra tồn tại và phạm vi chủ sở hữu) để hook nhận được bản ghi đã xóa
-  const removed = await get{{entity.pascal}}(id, user);
-  await prisma.{{entity.camel}}.delete({ where: { id } });
-  await runHook({{json entity.name}}, 'afterDelete', removed, user.id);
-{{else}}
-{{#if entity.ownerOnly}}
-  await get{{entity.pascal}}(id, user);
+{{#if (refFields entity)}}
+    include,
 {{/if}}
-  await prisma.{{entity.camel}}.delete({ where: { id } });
+{{/if}}
+  });
+{{#if entity.hooks.afterDelete}}
+  await runHook({{json entity.name}}, 'afterDelete', {{#if (refFields entity)}}present(record, user){{else}}record{{/if}}, user);
 {{/if}}
 }

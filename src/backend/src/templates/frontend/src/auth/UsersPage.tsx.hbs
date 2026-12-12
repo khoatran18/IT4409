@@ -1,7 +1,11 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { api } from '../api/client'
-import { errorMessage } from '../api/errors'
+import { errorMessage, parseApiError } from '../api/errors'
 import type { ListMeta } from '../api/types'
+import { useFormValidation, fieldErrorStyle } from '../lib/useFormValidation'
+import { INVALID_FORM_MESSAGE, lastPage, validateEmail, validatePassword, validateRole } from '../lib/validation'
+import CredentialField from './CredentialField'
+import { userActionBlock } from './userActions'
 import { useAuth } from './AuthContext'
 
 interface UserRow {
@@ -33,6 +37,15 @@ export default function UsersPage() {
   const [password, setPassword] = useState('')
   const [role, setRole] = useState(ASSIGNABLE_ROLES[ASSIGNABLE_ROLES.length - 1] ?? 'user')
 
+  const [busy, setBusy] = useState(false)
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
+  const form = useFormValidation({
+    email: validateEmail(email),
+    password: validatePassword(password),
+    role: validateRole(role, ASSIGNABLE_ROLES),
+  })
+  const roleField = form.field('role')
+
   useEffect(() => {
     let cancelled = false
     api
@@ -40,6 +53,7 @@ export default function UsersPage() {
       .then((res) => {
         if (cancelled) return
         setRows(res.data.data)
+        setError('')
         setMeta(res.data.meta)
       })
       .catch((e: unknown) => {
@@ -50,39 +64,81 @@ export default function UsersPage() {
     }
   }, [page, reloadKey])
 
-  async function run(action: () => Promise<unknown>) {
-    setError('')
+  // Tài khoản đang quản lý có thể nằm ở trang khác. Kết quả trang hiện tại ưu tiên hơn phiên đăng nhập.
+  function block(row: UserRow): string {
+    const actorRow = rows.find((item) => item.id === me?.id)
+    const actorActive = actorRow ? actorRow.active && actorRow.role === 'admin' : me?.role === 'admin'
+    const anotherAdmin = (me?.id !== row.id && actorActive) ||
+      rows.some((item) => item.id !== row.id && item.active && item.role === 'admin')
+    const actor = actorRow ? (actorRow.active ? actorRow : null) : me
+    return userActionBlock(actor, row, anotherAdmin)
+  }
+
+  async function changeUser(row: UserRow, action: 'role' | 'status', value: string | boolean) {
+    if (busy || block(row)) return
+    if (action === 'role') {
+      if (typeof value !== 'string' || validateRole(value, ASSIGNABLE_ROLES)) {
+        setRowError({ id: row.id, message: 'Vai trò không hợp lệ' })
+        return
+      }
+      if (value === row.role || !window.confirm(`Đổi vai trò của ${row.email}?`)) return
+    } else if (value === false && !window.confirm(`Khóa tài khoản ${row.email}?`)) return
+
+    setBusy(true)
+    setRowError(null)
     try {
-      await action()
-      setReloadKey((n) => n + 1)
-    } catch (e) {
-      setError(errorMessage(e))
+      const response = await api.put<{ data: UserRow }>(`/users/${row.id}/${action}`, action === 'role' ? { role: value } : { active: value })
+      setRows((current) => current.map((item) => item.id === row.id ? response.data.data : item))
+    } catch (err) {
+      const info = parseApiError(err)
+      setRowError({ id: row.id, message: info.fields[action === 'role' ? 'role' : 'active'] ?? info.message })
+      if (info.status === 403 || info.status === 409) setReloadKey((n) => n + 1)
+    } finally {
+      setBusy(false)
     }
   }
 
-  function handleCreate(e: FormEvent) {
-    e.preventDefault()
-    void run(async () => {
-      await api.post('/users', { email, password, role })
+  async function handleCreate(event: FormEvent) {
+    event.preventDefault()
+    if (busy || form.invalid) return
+    setBusy(true)
+    form.setMessage('')
+    try {
+      await api.post('/users', { email: email.trim(), password, role })
       setEmail('')
       setPassword('')
-    })
+      form.reset()
+      setReloadKey((n) => n + 1)
+    } catch (err) {
+      const info = parseApiError(err)
+      form.fail(info.fields, info.message, ['email', 'password', 'role'])
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const pages = Math.max(1, Math.ceil(meta.total / meta.pageSize))
+  const pages = lastPage(meta.total, meta.pageSize)
 
   return (
     <main style={pageStyle}>
       <h1>Người dùng</h1>
-      <form style={formStyle} onSubmit={handleCreate}>
-        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input type="password" placeholder="Mật khẩu (ít nhất 8 ký tự)" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role của tài khoản mới">
-          {ASSIGNABLE_ROLES.map((r) => (
-            <option key={r}>{r}</option>
-          ))}
-        </select>
-        <button type="submit">Tạo tài khoản</button>
+      <form onSubmit={handleCreate} noValidate>
+        <fieldset className="form-fields" style={formStyle} disabled={busy}>
+          <CredentialField form={form} name="email" label="Email" value={email} onChange={setEmail} autoComplete="email" email />
+          <CredentialField form={form} name="password" label="Mật khẩu" value={password} onChange={setPassword} autoComplete="new-password" />
+          <label className="credential-field">
+            <span>Vai trò</span>
+            <select {...roleField.input} value={role} onChange={(event) => {
+              form.change('role')
+              setRole(event.target.value)
+            }}>
+              {ASSIGNABLE_ROLES.map((option) => <option key={option}>{option}</option>)}
+            </select>
+            {roleField.error && <span id={roleField.errorId} style={fieldErrorStyle}>{roleField.error}</span>}
+          </label>
+          <button type="submit" disabled={busy || form.invalid}>Tạo tài khoản</button>
+        </fieldset>
+        {(form.message || form.invalid) && <span role="alert" style={fieldErrorStyle}>{form.message || INVALID_FORM_MESSAGE}</span>}
       </form>
       {error && <p role="alert">{error}</p>}
       <table style={tableStyle}>
@@ -96,33 +152,29 @@ export default function UsersPage() {
         </thead>
         <tbody>
           {rows.map((row) => {
-            const self = row.id === me?.id
-            const manageable = !self
+            const reason = block(row)
+            const rowMessage = rowError?.id === row.id ? rowError.message : ''
             return (
               <tr key={row.id}>
                 <td style={cellStyle}>{row.email}</td>
                 <td style={cellStyle}>
-                  {manageable ? (
-                    <select
-                      value={row.role}
-                      aria-label={`Role của ${row.email}`}
-                      onChange={(e) => void run(() => api.put(`/users/${row.id}/role`, { role: e.target.value }))}
-                    >
-                      {ASSIGNABLE_ROLES.map((r) => (
-                        <option key={r}>{r}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    row.role
-                  )}
+                  <select
+                    value={row.role}
+                    aria-label={`Vai trò của ${row.email}`}
+                    title={reason || undefined}
+                    disabled={busy || Boolean(reason)}
+                    onChange={(event) => void changeUser(row, 'role', event.target.value)}
+                  >
+                    {ASSIGNABLE_ROLES.map((option) => <option key={option}>{option}</option>)}
+                  </select>
                 </td>
                 <td style={cellStyle}>{row.active ? 'Hoạt động' : 'Đã khóa'}</td>
                 <td style={cellStyle}>
-                  {manageable && (
-                    <button type="button" onClick={() => void run(() => api.put(`/users/${row.id}/status`, { active: !row.active }))}>
-                      {row.active ? 'Khóa' : 'Mở khóa'} {row.email}
-                    </button>
-                  )}
+                  <button type="button" disabled={busy || Boolean(reason)} title={reason || undefined} onClick={() => void changeUser(row, 'status', !row.active)}>
+                    {row.active ? 'Khóa' : 'Mở khóa'} {row.email}
+                  </button>
+                  {reason && <div style={fieldErrorStyle}>{reason}</div>}
+                  {rowMessage && <div role="alert" style={fieldErrorStyle}>{rowMessage}</div>}
                 </td>
               </tr>
             )

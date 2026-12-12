@@ -1,4 +1,4 @@
-import { SCOPE_ROOTS } from '@codeflow/schema'
+import { MAX_DELAY_MS, SCOPE_ROOTS } from '@codeflow/schema'
 import { registerNode } from './nodes'
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/
@@ -49,7 +49,7 @@ registerNode({
   hidden: (config) => (config.operator === 'empty' ? ['value'] : []),
   validate: (config): Record<string, string> => {
     const errors: Record<string, string> = {}
-    if (config.operator !== 'empty' && (config.value === undefined || config.value === '')) errors.value = 'Bắt buộc'
+    if (config.operator !== 'empty' && !String(config.value ?? '').trim()) errors.value = 'Bắt buộc'
     if ((config.source === 'values' || config.source === 'params') && !String(config.field ?? '').trim()) errors.field = 'Bắt buộc'
     return errors
   },
@@ -108,7 +108,7 @@ registerNode({
   label: 'Delay',
   description: 'Chờ một khoảng thời gian',
   config: {
-    ms: { type: 'number', required: true, default: 500, min: 0, max: 10000, help: 'Mili giây, tối đa 10000.' },
+    ms: { type: 'number', required: true, default: 500, min: 0, max: MAX_DELAY_MS, help: `Mili giây, tối đa ${MAX_DELAY_MS}.` },
   },
 })
 

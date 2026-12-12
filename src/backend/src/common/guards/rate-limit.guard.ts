@@ -19,6 +19,14 @@ import {
 import { AppRequest } from '../types';
 
 const WINDOW_SECONDS = 60;
+// Gắn TTL cùng lần tăng để Redis không giữ khóa quá hạn nếu request bị ngắt.
+const INCREMENT_WINDOW = `
+  local count = redis.call('INCR', KEYS[1])
+  if redis.call('TTL', KEYS[1]) < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+  end
+  return {count, redis.call('TTL', KEYS[1])}
+`;
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -53,13 +61,20 @@ export class RateLimitGuard implements CanActivate {
     let count: number;
     let ttl: number;
     try {
-      count = await this.redis.incr(key);
-      if (count === 1) await this.redis.expire(key, WINDOW_SECONDS);
-      ttl = await this.redis.ttl(key);
-    } catch (err) {
-      this.logger.warn(
-        `Redis lỗi, bỏ qua rate limit: ${(err as Error).message}`,
-      );
+      [count, ttl] = (await this.redis.eval(
+        INCREMENT_WINDOW,
+        1,
+        key,
+        WINDOW_SECONDS,
+      )) as [number, number];
+    } catch {
+      this.logger.warn('Không kiểm tra được giới hạn yêu cầu qua Redis');
+      if (scope === 'login' || scope === 'generate') {
+        throw new HttpException(
+          'Dịch vụ tạm thời gián đoạn',
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
       return true;
     }
 

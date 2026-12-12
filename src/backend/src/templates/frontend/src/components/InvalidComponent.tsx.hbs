@@ -1,0 +1,5 @@
+import { fieldErrorStyle } from '../lib/useFormValidation'
+
+export default function InvalidComponent({ name }: { name: string }) {
+  return <p role="alert" style={fieldErrorStyle}>{name} chưa được cấu hình đúng.</p>
+}

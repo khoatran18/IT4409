@@ -3,48 +3,54 @@ import { env } from '../config/env';
 import { HttpError } from './errorHandler';
 
 interface Entry {
-  count: number;
-  lockedUntil: number;
-  lastFailureAt: number;
+  failures: number;
+  pending: number;
+  resetAt: number;
 }
 
-const failures = new Map<string, Entry>();
+const attempts = new Map<string, Entry>();
 const WINDOW_MS = env.LOCKOUT_MINUTES * 60_000;
+const MAX_TRACKED_KEYS = 10_000;
 
 setInterval(() => {
   const now = Date.now();
-  for (const [key, entry] of failures) {
-    if (entry.lockedUntil <= now && entry.lastFailureAt + WINDOW_MS <= now) failures.delete(key);
+  for (const [key, entry] of attempts) {
+    if (entry.pending === 0 && entry.resetAt <= now) attempts.delete(key);
   }
 }, 60_000).unref();
 
-/** Khóa theo cặp email + IP (đếm trong bộ nhớ của tiến trình): kẻ thử mật khẩu bị chặn, người dùng thật ở IP khác không bị ảnh hưởng */
+/** Khóa theo cặp email + IP để việc chặn không ảnh hưởng người dùng ở IP khác. */
 export function lockoutKey(email: string, ip: string | undefined): string {
-  return `${email.toLowerCase()}|${ip ?? 'unknown'}`;
+  return `${email}|${ip ?? 'unknown'}`;
 }
 
-/** Ném 429 nếu cặp này đang bị khóa (kể cả khi lần này nhập đúng mật khẩu) */
-export function assertNotLocked(key: string): void {
-  const entry = failures.get(key);
-  if (entry && entry.lockedUntil > Date.now()) {
-    const minutes = Math.ceil((entry.lockedUntil - Date.now()) / 60_000);
-    throw new HttpError(429, 'ACCOUNT_LOCKED', `Đăng nhập sai quá nhiều lần, thử lại sau ${minutes} phút`);
-  }
-}
-
-export function recordFailure(key: string): void {
+/** Giữ chỗ trước khi chạy bcrypt để nhiều yêu cầu đồng thời không vượt số lần thử. */
+export function beginAttempt(key: string): (outcome: 'success' | 'failure' | 'error') => void {
   const now = Date.now();
-  const entry = failures.get(key);
-  // Hết thời gian khóa hoặc đã lâu không sai thì đếm lại từ đầu
-  const count = entry && entry.lastFailureAt + WINDOW_MS > now ? entry.count + 1 : 1;
-  failures.set(key, {
-    count,
-    lastFailureAt: now,
-    lockedUntil: count >= env.LOCKOUT_MAX_ATTEMPTS ? now + WINDOW_MS : 0,
-  });
-}
-
-export function clearFailures(key: string): void {
-  failures.delete(key);
+  let entry = attempts.get(key);
+  if (!entry) {
+    if (attempts.size >= MAX_TRACKED_KEYS) throw new HttpError(429, 'RATE_LIMITED', 'Quá nhiều yêu cầu');
+    entry = { failures: 0, pending: 0, resetAt: now };
+    attempts.set(key, entry);
+  }
+  if (entry.resetAt <= now) entry.failures = 0;
+  if (entry.failures + entry.pending >= env.LOCKOUT_MAX_ATTEMPTS) {
+    const minutes = Math.ceil((entry.resetAt - now) / 60_000);
+    throw new HttpError(429, 'ACCOUNT_LOCKED', minutes > 0
+      ? `Đăng nhập sai quá nhiều lần, thử lại sau ${minutes} phút`
+      : 'Có quá nhiều lần đăng nhập đang xử lý, vui lòng thử lại');
+  }
+  const current = entry;
+  current.pending += 1;
+  return (outcome) => {
+    current.pending -= 1;
+    if (outcome === 'success') current.failures = 0;
+    if (outcome === 'failure') {
+      const now = Date.now();
+      current.failures = (current.resetAt <= now ? 0 : current.failures) + 1;
+      current.resetAt = now + WINDOW_MS;
+    }
+    if (current.pending === 0 && current.failures === 0) attempts.delete(key);
+  };
 }
 {{/if}}

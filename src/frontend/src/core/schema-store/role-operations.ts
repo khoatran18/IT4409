@@ -1,4 +1,5 @@
 import type { ProjectSchema } from '@codeflow/schema'
+import { isSafeKey, LIMITS } from '../../shared/validation'
 
 /** Hai role luôn có: admin cao nhất, user thấp nhất; không xóa hay đổi tên được */
 export const FIXED_ROLES = ['admin', 'user'] as const
@@ -23,7 +24,9 @@ export function orderedRoles(project: ProjectSchema): string[] {
 /** Lỗi của tên role, `null` nếu hợp lệ; `ignore` là tên đang sửa để không tính trùng với chính nó */
 export function roleNameError(project: ProjectSchema, name: string, ignore?: string): string | null {
   if (name === '') return 'Tên role không được để trống'
-  if (!ROLE_PATTERN.test(name)) return "Tên role chỉ gồm chữ, số, '_' hoặc '-' và bắt đầu bằng chữ"
+  if (name.length > LIMITS.identifier) return `Tên role tối đa ${LIMITS.identifier} ký tự`
+  if (!isSafeKey(name)) return 'Tên role này dành riêng cho hệ thống'
+  if (!ROLE_PATTERN.test(name) || /\s/.test(name)) return "Tên role chỉ gồm chữ, số, '_' hoặc '-' và bắt đầu bằng chữ"
   const taken = orderedRoles(project).some((r) => r !== ignore && r.toLowerCase() === name.toLowerCase())
   return taken ? `Role "${name}" bị trùng` : null
 }

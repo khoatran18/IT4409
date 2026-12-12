@@ -1,4 +1,6 @@
 import {
+  IDENTIFIER_PATTERN,
+  MAX_DELAY_MS,
   parseMapping,
   placeholders,
   SCOPE_ROOTS,
@@ -6,6 +8,7 @@ import {
   type Workflow,
   type WorkflowNode,
 } from '@codeflow/schema';
+import { isPageRoute, isSafeKey, LIMITS } from './db-limits';
 import type { IssueCode } from './index';
 
 /** Nơi nhận lỗi/cảnh báo; khớp với `Collector` của validator. */
@@ -13,12 +16,116 @@ export interface IssueSink {
   error(path: string, code: IssueCode, message: string): void;
 }
 
-const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
+const IDENTIFIER = IDENTIFIER_PATTERN;
 const OPS = ['list', 'get', 'create', 'update', 'delete'];
 const ID_SOURCES = ['values', 'param', 'item', 'result'];
 const OPERATORS = ['eq', 'neq', 'gt', 'lt', 'contains', 'empty'];
 const MESSAGE_KINDS = ['success', 'error', 'info'];
 const VARIABLE_MODES = ['set', 'add', 'append'];
+const PROPERTY_PATH = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/;
+const SOURCE_PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$/;
+
+type ConfigRule =
+  | 'text'
+  | 'identifier'
+  | 'path'
+  | 'scope'
+  | 'route'
+  | 'delay'
+  | 'payload'
+  | readonly string[];
+
+const CONFIG_RULES: Record<WorkflowNode['type'], Record<string, ConfigRule>> = {
+  callApi: {
+    entity: 'identifier',
+    op: OPS,
+    idSource: ID_SOURCES,
+    payload: 'payload',
+    saveAs: 'identifier',
+  },
+  condition: {
+    source: SCOPE_ROOTS.filter((root) => root !== 'index'),
+    field: 'path',
+    operator: OPERATORS,
+    value: 'text',
+  },
+  navigate: { to: 'route' },
+  showMessage: { text: 'text', kind: MESSAGE_KINDS },
+  confirm: { text: 'text' },
+  setVariable: { name: 'identifier', mode: VARIABLE_MODES, value: 'text' },
+  delay: { ms: 'delay' },
+  forEach: { list: 'scope' },
+};
+
+export function checkWorkflowConfigFormat(
+  node: WorkflowNode,
+  base: string,
+  out: IssueSink,
+) {
+  const rules = CONFIG_RULES[node.type];
+  for (const [key, value] of Object.entries(node.config)) {
+    const at = `${base}.config.${key}`;
+    const invalid = (message: string) => out.error(at, 'INVALID', message);
+    if (!Object.hasOwn(rules, key)) {
+      invalid('Thiết lập này không được hỗ trợ');
+      continue;
+    }
+    const rule = rules[key];
+    if (rule === 'delay') {
+      if (
+        typeof value !== 'number' ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > MAX_DELAY_MS
+      )
+        invalid(`Nhập số nguyên từ 0 đến ${MAX_DELAY_MS}`);
+    } else if (rule === 'payload') {
+      if (
+        !Array.isArray(value) ||
+        value.length > LIMITS.enumOptions ||
+        value.some(
+          (line: unknown) =>
+            typeof line !== 'string' ||
+            line.length > LIMITS.string ||
+            parseMapping([line]).length !== 1,
+        )
+      )
+        invalid('Mỗi dòng dữ liệu phải có dạng tên=giá trị');
+    } else if (typeof value !== 'string') {
+      invalid('Hãy nhập chữ');
+    } else if (typeof rule !== 'string') {
+      if (!rule.includes(value))
+        invalid(`Chọn một giá trị: ${rule.join(', ')}`);
+    } else if (rule === 'route') {
+      if (value !== '' && !isPageRoute(value))
+        invalid('Nhập đường dẫn trang hợp lệ');
+    } else if (rule === 'identifier') {
+      if (
+        value !== '' &&
+        (value.length > LIMITS.identifier ||
+          !IDENTIFIER.test(value) ||
+          !isSafeKey(value))
+      )
+        invalid('Tên chỉ dùng chữ không dấu, số hoặc _, bắt đầu bằng chữ');
+    } else if (rule === 'text' && value.length > LIMITS.string) {
+      invalid(`Tối đa ${LIMITS.string} ký tự`);
+    } else if (rule === 'path' || rule === 'scope') {
+      const pathPattern = rule === 'scope' ? SOURCE_PATH : PROPERTY_PATH;
+      const parts = value.split('.');
+      const scopeInvalid =
+        rule === 'scope' &&
+        !(SCOPE_ROOTS as readonly string[]).includes(parts[0]);
+      if (
+        value !== '' &&
+        (value.length > LIMITS.string ||
+          !pathPattern.test(value) ||
+          !parts.every(isSafeKey) ||
+          scopeInvalid)
+      )
+        invalid('Nhập đường dẫn dữ liệu hợp lệ');
+    }
+  }
+}
 
 /** Nhánh ra hợp lệ của từng loại node; node không có trong bảng chỉ có một đầu ra không nhánh. */
 export const NODE_BRANCHES: Record<string, readonly string[]> = {
@@ -63,12 +170,12 @@ function templateStrings(node: WorkflowNode) {
 function checkNodeConfig(
   node: WorkflowNode,
   base: string,
-  schema: ProjectSchema,
+  entities: ReadonlyMap<string, ProjectSchema['entities'][number]>,
   out: IssueSink,
 ) {
   const c = node.config;
   const at = (prop: string) => `${base}.config.${prop}`;
-  const entities = new Map(schema.entities.map((e) => [e.name, e]));
+
   switch (node.type) {
     case 'callApi': {
       const entity =
@@ -79,9 +186,11 @@ function checkNodeConfig(
         out.error(
           at('entity'),
           'UNKNOWN_REF',
-          `Entity "${String(c.entity)}" không tồn tại`,
+          `Entity "${asText(c.entity)}" không tồn tại`,
         );
-      if (c.op !== undefined && !OPS.includes(asText(c.op)))
+      if (c.op === undefined)
+        out.error(at('op'), 'REQUIRED', 'Chọn thao tác dữ liệu');
+      else if (!OPS.includes(asText(c.op)))
         out.error(
           at('op'),
           'INVALID',
@@ -93,10 +202,10 @@ function checkNodeConfig(
           'INVALID',
           `idSource phải là một trong: ${ID_SOURCES.join(', ')}`,
         );
-      if (!isBlank(c.saveAs) && !IDENTIFIER.test(String(c.saveAs)))
+      if (!isBlank(c.saveAs) && !IDENTIFIER.test(asText(c.saveAs)))
         out.error(at('saveAs'), 'INVALID', 'saveAs phải là tên biến hợp lệ');
       if (c.payload !== undefined) {
-        const lines = Array.isArray(c.payload) ? c.payload : [];
+        const lines: unknown[] = Array.isArray(c.payload) ? c.payload : [];
         const pairs = parseMapping(c.payload);
         if (pairs.length !== lines.length)
           out.error(
@@ -142,6 +251,13 @@ function checkNodeConfig(
           'INVALID',
           `operator phải là một trong: ${OPERATORS.join(', ')}`,
         );
+      if (
+        (c.source === undefined ||
+          c.source === 'values' ||
+          c.source === 'params') &&
+        isBlank(c.field)
+      )
+        out.error(at('field'), 'REQUIRED', 'Chọn trường cần so sánh');
       if (c.operator !== 'empty' && isBlank(c.value))
         out.error(
           at('value'),
@@ -169,7 +285,7 @@ function checkNodeConfig(
     case 'setVariable': {
       if (isBlank(c.name))
         out.error(at('name'), 'REQUIRED', 'Set variable chưa đặt tên biến');
-      else if (!IDENTIFIER.test(String(c.name)))
+      else if (!IDENTIFIER.test(asText(c.name)))
         out.error(at('name'), 'INVALID', 'Tên biến chỉ gồm chữ, số, "_"');
       if (c.mode !== undefined && !VARIABLE_MODES.includes(asText(c.mode)))
         out.error(
@@ -180,12 +296,21 @@ function checkNodeConfig(
       return;
     }
     case 'delay': {
-      const ms = Number(c.ms);
-      if (c.ms === undefined || !Number.isFinite(ms) || ms < 0 || ms > 10000)
+      const ms = typeof c.ms === 'number' ? c.ms : NaN;
+      if (
+        c.ms === undefined ||
+        !Number.isFinite(ms) ||
+        ms < 0 ||
+        ms > MAX_DELAY_MS
+      )
         out.error(at('ms'), 'INVALID', 'ms phải là số từ 0 đến 10000');
       return;
     }
     case 'forEach': {
+      if (c.list !== undefined && isBlank(c.list)) {
+        out.error(at('list'), 'REQUIRED', 'Chọn danh sách cần lặp');
+        return;
+      }
       const list = c.list === undefined ? 'result' : asText(c.list);
       const root = list.split('.')[0];
       if (
@@ -220,8 +345,9 @@ export function checkWorkflowNodes(
   out: IssueSink,
 ) {
   const types = new Map(workflow.nodes.map((n) => [n.id, n.type]));
+  const entities = new Map(schema.entities.map((e) => [e.name, e]));
   workflow.nodes.forEach((node, k) =>
-    checkNodeConfig(node, `${base}.nodes[${k}]`, schema, out),
+    checkNodeConfig(node, `${base}.nodes[${k}]`, entities, out),
   );
 
   workflow.edges.forEach((edge, k) => {
@@ -263,9 +389,12 @@ export function checkWorkflowNodes(
     if (node.type === 'condition' && node.config.source === 'item')
       paths.push({ prop: 'source', path: 'item' });
     for (const { prop, path } of paths) {
-      const [root, name] = path.split('.');
+      const parts = path.split('.');
+      const [root, name] = parts;
       const at = `${base}.nodes[${k}].config.${prop}`;
-      if (!(SCOPE_ROOTS as readonly string[]).includes(root)) {
+      if (!parts.every(isSafeKey)) {
+        out.error(at, 'INVALID', 'Đường dẫn dữ liệu không hợp lệ');
+      } else if (!(SCOPE_ROOTS as readonly string[]).includes(root)) {
         out.error(
           at,
           'INVALID',

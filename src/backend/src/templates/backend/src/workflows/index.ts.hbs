@@ -1,60 +1,120 @@
 {{#if hooks.length}}
-import { prisma } from '../lib/prisma';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Prisma } from '../generated/prisma/client';
+import { isRecordId } from '../lib/input';
+import { prisma as db } from '../lib/prisma';
+import { ownerScope } from '../lib/scope';
+import type { AuthUser } from '../middleware/auth';
 {{#each entities}}
 import { {{camel}}InputSchema } from '../modules/{{kebab}}/{{kebab}}.schema';
 {{/each}}
 import { assignVariable, buildPayload, createStepGuard, listOf, matches, MAX_LOOP, recordId, type WorkflowScope } from './runtime';
 
-/**
- * Workflow chạy phía server: mỗi hook của entity (afterCreate, afterUpdate, afterDelete) là một hàm sinh từ workflow
- * trong Studio. Chạy sau khi thao tác ghi thành công, với quyền hệ thống (không qua RBAC, không kích hoạt hook khác).
- */
 export type HookEvent = 'afterCreate' | 'afterUpdate' | 'afterDelete';
 
 export interface HookContext {
-  /** Bản ghi vừa tạo, vừa sửa hoặc vừa xóa */
   values: Record<string, unknown>;
-  /** `event`, `entity` và `id` của bản ghi */
   params: Record<string, unknown>;
-  /** Người thao tác; chủ sở hữu của bản ghi do hook tạo ra cho entity ownerOnly */
   actorId: string;
 }
 
-interface Delegate {
-  findMany(args: unknown): Promise<unknown[]>;
-  findUnique(args: unknown): Promise<unknown>;
-  create(args: unknown): Promise<unknown>;
-  update(args: unknown): Promise<unknown>;
-  delete(args: unknown): Promise<unknown>;
-}
+type Where = Record<string, unknown>;
+type Data = Record<string, unknown>;
+type Delegate = {
+  findMany(args: { take: number; where?: Where }): Promise<unknown[]>;
+  findUnique(args: { where: Where }): Promise<unknown>;
+  create(args: { data: Data }): Promise<unknown>;
+  update(args: { where: Where; data: Data }): Promise<unknown>;
+  delete(args: { where: Where }): Promise<unknown>;
+};
 
 interface Schema {
   parse(data: unknown): Record<string, unknown>;
   partial(): { parse(data: unknown): Record<string, unknown> };
 }
 
-{{{serverWorkflowCode}}}
+const execution = new AsyncLocalStorage<{ tx: Prisma.TransactionClient; actor: AuthUser }>();
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** Call API của hook chỉ gọi Prisma. Giữ phạm vi ownerOnly và hạn giao dịch riêng cho mỗi lần chạy. */
+function scopedDelegate(
+  get: (tx: Prisma.TransactionClient) => unknown,
+  ownerOnly: boolean,
+  checkRefs?: (tx: Prisma.TransactionClient, actor: AuthUser, data: Data) => Promise<void>,
+): Delegate {
+  function context() {
+    const state = execution.getStore();
+    if (!state) throw new Error('Hook thiếu ngữ cảnh');
+    return { ...state, target: get(state.tx) as Delegate, scope: ownerOnly ? ownerScope(state.actor) : {} };
+  }
+
+  function byId(where: Where, scope: Where) {
+    if (typeof where.id !== 'string' || !isRecordId(where.id)) throw new Error('Mã bản ghi không hợp lệ');
+    return { id: where.id, ...scope };
+  }
+
+  return {
+    findMany({ take }) {
+      const { target, scope } = context();
+      return target.findMany({ take, where: scope });
+    },
+    findUnique({ where }) {
+      const { target, scope } = context();
+      return target.findUnique({ where: byId(where, scope) });
+    },
+    async create({ data }) {
+      const { target, tx, actor } = context();
+      await checkRefs?.(tx, actor, data);
+      return target.create({ data });
+    },
+    async update({ where, data }) {
+      const { target, scope, tx, actor } = context();
+      await checkRefs?.(tx, actor, data);
+      return target.update({ where: byId(where, scope), data });
+    },
+    delete({ where }) {
+      const { target, scope } = context();
+      return target.delete({ where: byId(where, scope) });
+    },
+  };
 }
 
-/**
- * Chạy hook của entity nếu có. Không bao giờ ném lỗi: thao tác ghi đã thành công nên lỗi của hook chỉ được ghi log,
- * không làm hỏng response của request.
- */
+const prisma = {
+{{#each entities}}
+  {{camel}}: scopedDelegate((tx) => tx.{{camel}}, {{ownerOnly}}{{#if (refFields this)}}, async (tx, actor, data) => {
+{{#each (refFields this)}}
+    if (typeof data[{{json field.ref.idName}}] === 'string' &&
+        !(await tx.{{target.camel}}.findFirst({
+          where: { id: data[{{json field.ref.idName}}]{{#if target.ownerOnly}}, ...ownerScope(actor){{/if}} },
+          select: { id: true },
+        }))) {
+      throw new Error('Bản ghi liên quan không tồn tại');
+    }
+{{/each}}
+  }{{/if}}),
+{{/each}}
+};
+
+{{{serverWorkflowCode}}}
+
+/** Hook thất bại thì hoàn tác riêng hook. Thao tác chính đã thành công và vẫn trả kết quả. */
 export async function runHook(
   entity: string,
   event: HookEvent,
   record: Record<string, unknown>,
-  actorId: string,
+  actor: AuthUser,
 ): Promise<void> {
-  const run = hooks[entity]?.[event];
+  if (!Object.hasOwn(hooks, entity)) return;
+  const run = hooks[entity][event];
   if (!run) return;
   try {
-    await run({ values: record, params: { event, entity, id: record.id }, actorId });
-  } catch (error) {
-    console.error(JSON.stringify({ level: 'error', message: 'Hook thất bại', entity, event, id: record.id, error: errorMessage(error) }));
+    await db.$transaction(
+      (tx) => execution.run({ tx, actor }, () => run({
+        values: record, params: { event, entity, id: record.id }, actorId: actor.id,
+      })),
+      { maxWait: 2_000, timeout: 5_000 },
+    );
+  } catch {
+    console.error('Hook thất bại', entity, event, record.id);
   }
 }
 {{/if}}
