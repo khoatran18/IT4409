@@ -14,6 +14,7 @@ const ROLES: Role[] = ['user', 'staff', 'admin']
 
 export function UsersPage() {
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  const selfId = useAuthStore((s) => s.user?.id)
   const [accounts, setAccounts] = useState<Account[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -45,6 +46,18 @@ export function UsersPage() {
       setNotice(`Đã tạo ${created.email} (${created.role})`)
       setEmail('')
       setPassword('')
+      setRefresh((n) => n + 1)
+    } catch (err) {
+      setError(getApiError(err).message)
+    }
+  }
+
+  async function handleRoleChange(account: Account, next: Role) {
+    setError(null)
+    setNotice(null)
+    try {
+      await usersApi.updateRole(account.id, next)
+      setNotice(`Đã đổi role của ${account.email} thành ${next}. Có hiệu lực khi tài khoản đăng nhập lại.`)
       setRefresh((n) => n + 1)
     } catch (err) {
       setError(getApiError(err).message)
@@ -98,7 +111,20 @@ export function UsersPage() {
             {accounts.map((a) => (
               <tr key={a.id}>
                 <td>{a.email}</td>
-                <td>{a.role}</td>
+                <td>
+                  <select
+                    className="ui-select"
+                    aria-label={`Role của ${a.email}`}
+                    value={a.role}
+                    disabled={a.id === selfId}
+                    title={a.id === selfId ? 'Không thể đổi role của chính mình' : undefined}
+                    onChange={(e) => handleRoleChange(a, e.target.value as Role)}
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                </td>
                 <td>{new Date(a.createdAt).toLocaleDateString('vi-VN')}</td>
               </tr>
             ))}

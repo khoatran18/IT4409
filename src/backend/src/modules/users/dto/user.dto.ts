@@ -21,3 +21,11 @@ export class CreateUserDto {
   })
   role: Role;
 }
+
+/** Admin đổi role của tài khoản khác */
+export class UpdateRoleDto {
+  @IsIn(['admin', 'staff', 'user'], {
+    message: 'Role phải là admin, staff hoặc user',
+  })
+  role: Role;
+}

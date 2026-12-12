@@ -133,4 +133,55 @@ describe('Quản lý tài khoản Studio (e2e)', () => {
     expect(mine).toMatchObject({ role: 'admin' });
     expect(JSON.stringify(res.body)).not.toContain('passwordHash');
   });
+
+  it('admin đổi role tài khoản khác, role mới có hiệu lực khi đăng nhập lại', async () => {
+    const list = await http().get(`${API}/users`).set(as('admin')).expect(200);
+    const target = list.body.data.find(
+      (u: { email: string }) => u.email === email('user'),
+    );
+    const res = await http()
+      .patch(`${API}/users/${target.id}`)
+      .set(as('admin'))
+      .send({ role: 'staff' })
+      .expect(200);
+    expect(res.body.data).toMatchObject({ id: target.id, role: 'staff' });
+    expect(JSON.stringify(res.body)).not.toContain('passwordHash');
+
+    await resetRateLimits();
+    const login = await http()
+      .post(`${API}/auth/login`)
+      .send({ email: email('user'), password })
+      .expect(200);
+    expect(login.body.data.user.role).toBe('staff');
+  });
+
+  it('đổi role bị chặn: chính mình 403, role sai 422, không tồn tại 404, không phải admin 403', async () => {
+    const list = await http().get(`${API}/users`).set(as('admin')).expect(200);
+    const find = (name: string) =>
+      list.body.data.find((u: { email: string }) => u.email === email(name));
+    await http()
+      .patch(`${API}/users/${find('admin').id}`)
+      .set(as('admin'))
+      .send({ role: 'user' })
+      .expect(403);
+    await http()
+      .patch(`${API}/users/${find('staff').id}`)
+      .set(as('admin'))
+      .send({ role: 'root' })
+      .expect(422);
+    await http()
+      .patch(`${API}/users/00000000-0000-0000-0000-000000000000`)
+      .set(as('admin'))
+      .send({ role: 'user' })
+      .expect(404);
+    await http()
+      .patch(`${API}/users/${find('staff').id}`)
+      .set(as('staff'))
+      .send({ role: 'admin' })
+      .expect(403);
+    await http()
+      .patch(`${API}/users/${find('staff').id}`)
+      .send({ role: 'admin' })
+      .expect(401);
+  });
 });

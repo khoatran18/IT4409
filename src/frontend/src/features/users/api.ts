@@ -17,4 +17,8 @@ export const usersApi = {
     const res = await api.post<{ data: Account }>('/users', input)
     return res.data.data
   },
+  async updateRole(id: string, role: Role) {
+    const res = await api.patch<{ data: { id: string; email: string; role: Role } }>(`/users/${id}`, { role })
+    return res.data.data
+  },
 }

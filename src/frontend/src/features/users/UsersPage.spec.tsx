@@ -5,7 +5,10 @@ import { useAuthStore } from '../auth'
 import { usersApi, type Account } from './api'
 import { UsersPage } from './UsersPage'
 
-const accounts: Account[] = [{ id: 'a', email: 'admin@x.com', role: 'admin', createdAt: '2026-10-01T00:00:00Z' }]
+const accounts: Account[] = [
+  { id: 'a', email: 'admin@x.com', role: 'admin', createdAt: '2026-10-01T00:00:00Z' },
+  { id: 'b', email: 'staff@x.com', role: 'staff', createdAt: '2026-10-02T00:00:00Z' },
+]
 
 const button = (root: HTMLElement, text: string) => [...root.querySelectorAll('button')].find((b) => b.textContent === text)!
 
@@ -78,5 +81,28 @@ describe('UsersPage', () => {
     await click(button(root, 'Tạo tài khoản'))
     await flush()
     expect(root.querySelector('[role="alert"]')?.textContent).toBe('Email đã được đăng ký')
+  })
+
+  it('đổi role tài khoản khác, không đổi được role của chính mình', async () => {
+    const update = vi.spyOn(usersApi, 'updateRole').mockResolvedValue({ id: 'b', email: 'staff@x.com', role: 'admin' })
+    const root = await open()
+    expect(root.querySelector<HTMLSelectElement>('select[aria-label="Role của admin@x.com"]')!.disabled).toBe(true)
+    await setValue(root.querySelector<HTMLSelectElement>('select[aria-label="Role của staff@x.com"]')!, 'admin')
+    await flush()
+    expect(update).toHaveBeenCalledWith('b', 'admin')
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('staff@x.com')
+  })
+
+  it('hiện lỗi khi server từ chối đổi role', async () => {
+    vi.spyOn(usersApi, 'updateRole').mockRejectedValue(
+      Object.assign(new Error('403'), {
+        isAxiosError: true,
+        response: { status: 403, data: { error: { code: 'FORBIDDEN', message: 'Không thể đổi role của chính mình' } } },
+      }),
+    )
+    const root = await open()
+    await setValue(root.querySelector<HTMLSelectElement>('select[aria-label="Role của staff@x.com"]')!, 'user')
+    await flush()
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Không thể đổi role của chính mình')
   })
 })
