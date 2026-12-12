@@ -12,9 +12,21 @@ import type { NormalizedProject } from './normalize';
 
 export type RenderContext = TemplateContext & { deploy: DeployContext };
 
-function pageComponentName(route: string, id: string): string {
+/** Tên đã được App.tsx của app sinh ra import sẵn; component của page tùy biến không được trùng */
+const BUILT_IN_COMPONENT_NAMES = [
+  'LoginPage',
+  'RegisterPage',
+  'UsersPage',
+  'ChangePasswordPage',
+] as const;
+
+/** Tên component duy nhất: hai route như `/a-b` và `/a/b` cùng ra `ABPage` thì cái sau thành `AB2Page` */
+function pageComponentName(route: string, id: string, used: Set<string>): string {
   const base = pascalCase(route) || pascalCase(id);
-  return `${base}Page`;
+  let name = `${base}Page`;
+  for (let n = 2; used.has(name); n += 1) name = `${base}${n}Page`;
+  used.add(name);
+  return name;
 }
 
 /** Field làm nhãn của entity: `displayField` khai báo, nếu không thì field string đầu tiên, cuối cùng là id */
@@ -80,11 +92,12 @@ export function buildContext(
   { schema, names }: NormalizedProject,
   deploy: DeployOptions,
 ): RenderContext {
+  const usedComponentNames = new Set<string>(BUILT_IN_COMPONENT_NAMES);
   const pages: PageContext[] = schema.pages.map((page) => ({
     id: page.id,
     route: page.route,
     title: page.title,
-    componentName: pageComponentName(page.route, page.id),
+    componentName: pageComponentName(page.route, page.id, usedComponentNames),
     requireRole: page.requireRole,
     events: page.events ?? {},
   }));

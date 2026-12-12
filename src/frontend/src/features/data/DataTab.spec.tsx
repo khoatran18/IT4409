@@ -2,7 +2,7 @@
 import { createEmptyProject, schoolAdminSample, shopSample } from '@codeflow/schema'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useSchemaStore } from '../../core/schema-store'
-import { click, mount, setValue, unmountAll } from '../../shared/testing/dom'
+import { click, flush, mount, setValue, unmountAll } from '../../shared/testing/dom'
 import { DataTab } from './DataTab'
 
 const project = () => useSchemaStore.getState().project
@@ -40,6 +40,25 @@ describe('DataTab', () => {
     await setValue(name, 'Book')
     expect(root.querySelector('.data-editor .data-error')).toBeNull()
     expect(project().entities.map((e) => e.name)).toEqual(['Student', 'Book'])
+  })
+
+  it('tên có dấu tiếng Việt tự đổi thành tên không dấu khi rời ô, ở cả entity và field', async () => {
+    const root = await mount(<DataTab />)
+    await click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Thêm entity')!)
+    const name = root.querySelector<HTMLInputElement>('.data-editor .ui-input')!
+    await setValue(name, 'Sản phẩm')
+    expect(project().entities.map((e) => e.name)).toEqual(['Student', 'Entity1'])
+    name.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await flush()
+    expect(project().entities.map((e) => e.name)).toEqual(['Student', 'SanPham'])
+    expect(root.querySelector('.data-editor .data-error')).toBeNull()
+
+    await click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Thêm field')!)
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="Tên field"]')!
+    await setValue(field, 'giá bán')
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await flush()
+    expect(entity('SanPham')?.fields.map((f) => f.name)).toEqual(['giaBan'])
   })
 
   it('field dùng tên dành riêng hiện lỗi ngay và trong danh sách tổng hợp', async () => {

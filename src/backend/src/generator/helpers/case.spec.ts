@@ -64,3 +64,13 @@ describe('case helpers', () => {
     expect(() => helpers.dotenv('a\nb')).toThrow();
   });
 });
+
+describe('kebabCase tiếng Việt', () => {
+  it.each([
+    ['Quản lý kho hàng', 'quan-ly-kho-hang'],
+    ['Đơn hàng Việt', 'don-hang-viet'],
+    ['Cửa hàng online', 'cua-hang-online'],
+  ])('%s', (input, kebab) => {
+    expect(kebabCase(input)).toBe(kebab);
+  });
+});

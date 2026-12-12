@@ -21,7 +21,9 @@ export function zodExpr(field: FieldContext): string {
       expr = 'z.boolean()';
       break;
     case 'date':
-      expr = 'z.coerce.date()';
+      // Chỉ nhận YYYY-MM-DD hoặc ISO datetime; không coerce null/số về 1970, và giới hạn năm theo DB (1000 đến 9999)
+      expr =
+        "z.union([z.iso.date(), z.iso.datetime({ offset: true })]).transform((value) => new Date(value)).refine((d) => d.getUTCFullYear() >= 1000 && d.getUTCFullYear() <= 9999, 'Năm phải từ 1000 đến 9999')";
       break;
     case 'enum':
       expr = `z.enum([${field.options.map(json).join(', ')}])`;

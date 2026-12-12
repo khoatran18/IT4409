@@ -569,8 +569,8 @@ import { HttpError } from '../middleware/errorHandler';
 export const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
-  sort: z.string().optional(),
-  q: z.string().trim().optional(),
+  sort: z.string().max(200).optional(),
+  q: z.string().trim().max(255).optional(),
   /** \`filter[<field>]=...\`, kiểm tra ở lib/filter */
   filter: z.unknown().optional(),
 });
@@ -1681,7 +1681,7 @@ import type { ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import { HttpError } from '../../middleware/errorHandler';
 import { hashPassword } from '../auth/auth.service';
-import { ROLES, roleRank } from '../auth/permissions';
+import { ROLES } from '../auth/permissions';
 
 const PUBLIC_FIELDS = {
   id: true,
@@ -1705,15 +1705,13 @@ function assertKnownRole(role: string) {
   }
 }
 
-/** Chỉ được gán role thấp hơn role của mình (số hạng lớn hơn) */
+/** Admin gán được mọi role đã khai báo, kể cả admin; role khác không có quyền quản lý tài khoản */
 function assertCanAssign(actor: AuthUser, role: string) {
   assertKnownRole(role);
-  if (roleRank(role) <= roleRank(actor.role)) {
-    throw forbidden('Không thể gán role cao hơn hoặc bằng role của bạn');
-  }
+  if (actor.role !== 'admin') throw forbidden('Chỉ admin được gán role');
 }
 
-/** Không tự thao tác trên mình và không thao tác trên tài khoản cùng cấp hoặc cao hơn */
+/** Admin thao tác được trên mọi tài khoản, trừ chính mình (tránh tự hạ quyền hay tự khóa) */
 async function loadManageable(actor: AuthUser, id: string) {
   const target = await prisma.user.findUnique({
     where: { id },
@@ -1722,11 +1720,8 @@ async function loadManageable(actor: AuthUser, id: string) {
   if (!target) throw new HttpError(404, 'NOT_FOUND', 'Tài khoản không tồn tại');
   if (target.id === actor.id)
     throw forbidden('Không thể tự đổi role hoặc khóa chính mình');
-  if (roleRank(target.role) <= roleRank(actor.role)) {
-    throw forbidden(
-      'Không thể thao tác trên tài khoản có role cao hơn hoặc bằng bạn',
-    );
-  }
+  if (actor.role !== 'admin')
+    throw forbidden('Chỉ admin được quản lý tài khoản');
   return target;
 }
 
@@ -2679,10 +2674,8 @@ interface UserRow {
   active: boolean;
 }
 
-/** Role gán được: mọi role trừ admin (admin duy nhất là tài khoản seed), theo thứ bậc từ cao xuống thấp */
-const ASSIGNABLE_ROLES: string[] = ['admin', 'user'].filter(
-  (role: string) => role !== 'admin',
-);
+/** Role gán được: mọi role đã khai báo, kể cả admin, theo thứ bậc từ cao xuống thấp */
+const ASSIGNABLE_ROLES: string[] = ['admin', 'user'];
 const PAGE_SIZE = 10;
 
 const pageStyle: CSSProperties = { padding: 24 };
@@ -2705,7 +2698,7 @@ const cellStyle: CSSProperties = {
   textAlign: 'left',
 };
 
-/** Quản lý tài khoản (chỉ admin): tạo, gán role, khóa/mở khóa. Quy tắc thứ bậc do server kiểm tra. */
+/** Quản lý tài khoản (chỉ admin): tạo, gán role, khóa/mở khóa. Quy tắc quyền do server kiểm tra. */
 export default function UsersPage() {
   const { user: me } = useAuth();
   const [rows, setRows] = useState<UserRow[]>([]);
@@ -2805,7 +2798,7 @@ export default function UsersPage() {
         <tbody>
           {rows.map((row) => {
             const self = row.id === me?.id;
-            const manageable = !self && row.role !== 'admin';
+            const manageable = !self;
             return (
               <tr key={row.id}>
                 <td style={cellStyle}>{row.email}</td>
@@ -3413,6 +3406,7 @@ function FieldInput({
     <input
       type={type}
       step={field.type === 'number' ? 'any' : undefined}
+      maxLength={field.type === 'string' ? 255 : undefined}
       name={field.name}
       value={String(value)}
       onChange={(e) => onChange(e.target.value)}
@@ -3477,7 +3471,11 @@ export default function Form({
     e.preventDefault();
     if (!info) return;
     setFormError('');
-    const clientErrors = validate(info.fields, values);
+    const clientErrors = validate(
+      info.fields,
+      values,
+      e.currentTarget as HTMLFormElement,
+    );
     setErrors(clientErrors);
     if (Object.keys(clientErrors).length > 0) return;
 
@@ -4488,20 +4486,67 @@ export function initialValues(
   return values;
 }
 
+/** Độ dài tối đa của field string và text, khớp schema Zod ở backend (\`.max(255)\`, \`.max(65535)\`) và cột của DB */
+export const MAX_STRING_LENGTH = 255;
+export const MAX_TEXT_LENGTH = 65535;
+
+/** Năm nhỏ nhất và lớn nhất mà cả PostgreSQL lẫn MySQL lưu được */
+const MIN_YEAR = 1000;
+const MAX_YEAR = 9999;
+
+/** \`YYYY-MM-DD\` có thật trong lịch (không có 31/02) và năm nằm trong giới hạn của DB */
+export function isValidDate(value: string): boolean {
+  const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(value);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (year < MIN_YEAR || year > MAX_YEAR) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+/**
+ * Ô \`type="number"\` trả về chuỗi rỗng khi người dùng gõ nội dung không phải số (vd "abc", "1e"), nên giá trị
+ * trong state không phân biệt được với ô để trống. Truyền \`form\` để kiểm tra \`validity.badInput\` của chính ô nhập.
+ */
+function hasBadNumberInput(
+  form: HTMLFormElement | undefined,
+  name: string,
+): boolean {
+  const el = form?.elements.namedItem(name);
+  return (
+    el instanceof HTMLInputElement &&
+    el.type === 'number' &&
+    el.validity.badInput
+  );
+}
+
 export function validate(
   fields: FieldMeta[],
   values: FormValues,
+  form?: HTMLFormElement,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const field of fields) {
     if (field.type === 'boolean') continue;
     const value = String(values[field.name] ?? '').trim();
-    if (value === '') {
+    if (field.type === 'number' && hasBadNumberInput(form, field.name)) {
+      errors[field.name] = 'Phải là số';
+    } else if (value === '') {
       if (field.required)
         errors[field.name] =
           field.type === 'ref' ? 'Bắt buộc chọn' : 'Bắt buộc nhập';
-    } else if (field.type === 'number' && Number.isNaN(Number(value))) {
+    } else if (field.type === 'number' && !Number.isFinite(Number(value))) {
       errors[field.name] = 'Phải là số';
+    } else if (field.type === 'string' && value.length > MAX_STRING_LENGTH) {
+      errors[field.name] = \`Tối đa \${MAX_STRING_LENGTH} ký tự\`;
+    } else if (field.type === 'text' && value.length > MAX_TEXT_LENGTH) {
+      errors[field.name] = \`Tối đa \${MAX_TEXT_LENGTH} ký tự\`;
+    } else if (field.type === 'date' && !isValidDate(value)) {
+      errors[field.name] = 'Ngày không hợp lệ';
     } else if (field.type === 'enum' && !field.options.includes(value)) {
       errors[field.name] = 'Giá trị không hợp lệ';
     }
@@ -4859,7 +4904,11 @@ export default function StudentForm() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError('');
-    const clientErrors = validate(studentFields, values);
+    const clientErrors = validate(
+      studentFields,
+      values,
+      e.currentTarget as HTMLFormElement,
+    );
     setErrors(clientErrors);
     if (Object.keys(clientErrors).length > 0) return;
 
@@ -4888,6 +4937,7 @@ export default function StudentForm() {
           <span>name *</span>
           <input
             type="text"
+            maxLength={255}
             name="name"
             value={String(values['name'])}
             onChange={(e) => setValue('name', e.target.value)}
@@ -4898,6 +4948,7 @@ export default function StudentForm() {
           <span>email</span>
           <input
             type="text"
+            maxLength={255}
             name="email"
             value={String(values['email'])}
             onChange={(e) => setValue('email', e.target.value)}
@@ -5141,6 +5192,7 @@ export default function StudentList() {
   {
     "content": "/** Route do trang entity (danh sách, thêm, chi tiết, sửa) và trang tài khoản chiếm; page tùy biến trùng route này bị bỏ qua. */
 export const reservedRoutes: string[] = [
+  '/login',
   '/users',
   '/account/password',
   '/students',
@@ -6966,8 +7018,8 @@ import { HttpError } from '../middleware/errorHandler';
 export const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
-  sort: z.string().optional(),
-  q: z.string().trim().optional(),
+  sort: z.string().max(200).optional(),
+  q: z.string().trim().max(255).optional(),
   /** \`filter[<field>]=...\`, kiểm tra ở lib/filter */
   filter: z.unknown().optional(),
 });
@@ -8108,7 +8160,14 @@ export const productInputSchema = z.object({
     .default('Other')
     .nullable(),
   inStock: z.boolean().default(true).nullable(),
-  releasedAt: z.coerce.date().nullish(),
+  releasedAt: z
+    .union([z.iso.date(), z.iso.datetime({ offset: true })])
+    .transform((value) => new Date(value))
+    .refine(
+      (d) => d.getUTCFullYear() >= 1000 && d.getUTCFullYear() <= 9999,
+      'Năm phải từ 1000 đến 9999',
+    )
+    .nullish(),
 });
 
 export type ProductInput = z.infer<typeof productInputSchema>;
@@ -9151,7 +9210,7 @@ import type { ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import { HttpError } from '../../middleware/errorHandler';
 import { hashPassword } from '../auth/auth.service';
-import { ROLES, roleRank } from '../auth/permissions';
+import { ROLES } from '../auth/permissions';
 
 const PUBLIC_FIELDS = {
   id: true,
@@ -9175,15 +9234,13 @@ function assertKnownRole(role: string) {
   }
 }
 
-/** Chỉ được gán role thấp hơn role của mình (số hạng lớn hơn) */
+/** Admin gán được mọi role đã khai báo, kể cả admin; role khác không có quyền quản lý tài khoản */
 function assertCanAssign(actor: AuthUser, role: string) {
   assertKnownRole(role);
-  if (roleRank(role) <= roleRank(actor.role)) {
-    throw forbidden('Không thể gán role cao hơn hoặc bằng role của bạn');
-  }
+  if (actor.role !== 'admin') throw forbidden('Chỉ admin được gán role');
 }
 
-/** Không tự thao tác trên mình và không thao tác trên tài khoản cùng cấp hoặc cao hơn */
+/** Admin thao tác được trên mọi tài khoản, trừ chính mình (tránh tự hạ quyền hay tự khóa) */
 async function loadManageable(actor: AuthUser, id: string) {
   const target = await prisma.user.findUnique({
     where: { id },
@@ -9192,11 +9249,8 @@ async function loadManageable(actor: AuthUser, id: string) {
   if (!target) throw new HttpError(404, 'NOT_FOUND', 'Tài khoản không tồn tại');
   if (target.id === actor.id)
     throw forbidden('Không thể tự đổi role hoặc khóa chính mình');
-  if (roleRank(target.role) <= roleRank(actor.role)) {
-    throw forbidden(
-      'Không thể thao tác trên tài khoản có role cao hơn hoặc bằng bạn',
-    );
-  }
+  if (actor.role !== 'admin')
+    throw forbidden('Chỉ admin được quản lý tài khoản');
   return target;
 }
 

@@ -1,6 +1,10 @@
 import type { ComponentNode, Entity, Page, ProjectSchema, Workflow } from '@codeflow/schema'
 import { defaultProps } from '../registry'
 import { nextComponentId } from './operations'
+import { ROUTE_PATTERN } from './identifier'
+
+/** Route cố định của app sinh ra; page tùy biến không được dùng. */
+const RESERVED_ROUTES = ['/login', '/register', '/users', '/account/password']
 
 export interface PageResult {
   project: ProjectSchema
@@ -29,6 +33,8 @@ function nextNumber(ids: string[], prefix: string): number {
 export function validateRoute(project: ProjectSchema, route: string, exceptPageId?: string): string | null {
   if (!route.startsWith('/')) return 'Route phải bắt đầu bằng "/"'
   if (/\s/.test(route)) return 'Route không được chứa khoảng trắng'
+  if (!ROUTE_PATTERN.test(route)) return 'Route chỉ gồm chữ không dấu, số và các ký tự - _ / : .'
+  if (RESERVED_ROUTES.includes(route)) return `Route "${route}" dành riêng cho ứng dụng`
   if (project.pages.some((p) => p.id !== exceptPageId && p.route === route)) return `Route "${route}" đã được dùng`
   return null
 }

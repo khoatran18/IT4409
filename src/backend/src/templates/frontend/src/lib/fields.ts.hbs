@@ -51,15 +51,50 @@ export function initialValues(fields: FieldMeta[], record?: Record<string, unkno
   return values
 }
 
-export function validate(fields: FieldMeta[], values: FormValues): Record<string, string> {
+/** Độ dài tối đa của field string và text, khớp schema Zod ở backend (`.max(255)`, `.max(65535)`) và cột của DB */
+export const MAX_STRING_LENGTH = 255
+export const MAX_TEXT_LENGTH = 65535
+
+/** Năm nhỏ nhất và lớn nhất mà cả PostgreSQL lẫn MySQL lưu được */
+const MIN_YEAR = 1000
+const MAX_YEAR = 9999
+
+/** `YYYY-MM-DD` có thật trong lịch (không có 31/02) và năm nằm trong giới hạn của DB */
+export function isValidDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!m) return false
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  if (year < MIN_YEAR || year > MAX_YEAR) return false
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+/**
+ * Ô `type="number"` trả về chuỗi rỗng khi người dùng gõ nội dung không phải số (vd "abc", "1e"), nên giá trị
+ * trong state không phân biệt được với ô để trống. Truyền `form` để kiểm tra `validity.badInput` của chính ô nhập.
+ */
+function hasBadNumberInput(form: HTMLFormElement | undefined, name: string): boolean {
+  const el = form?.elements.namedItem(name)
+  return el instanceof HTMLInputElement && el.type === 'number' && el.validity.badInput
+}
+
+export function validate(fields: FieldMeta[], values: FormValues, form?: HTMLFormElement): Record<string, string> {
   const errors: Record<string, string> = {}
   for (const field of fields) {
     if (field.type === 'boolean') continue
     const value = String(values[field.name] ?? '').trim()
-    if (value === '') {
-      if (field.required) errors[field.name] = field.type === 'ref' ? 'Bắt buộc chọn' : 'Bắt buộc nhập'
-    } else if (field.type === 'number' && Number.isNaN(Number(value))) {
+    if (field.type === 'number' && hasBadNumberInput(form, field.name)) {
       errors[field.name] = 'Phải là số'
+    } else if (value === '') {
+      if (field.required) errors[field.name] = field.type === 'ref' ? 'Bắt buộc chọn' : 'Bắt buộc nhập'
+    } else if (field.type === 'number' && !Number.isFinite(Number(value))) {
+      errors[field.name] = 'Phải là số'
+    } else if (field.type === 'string' && value.length > MAX_STRING_LENGTH) {
+      errors[field.name] = `Tối đa ${MAX_STRING_LENGTH} ký tự`
+    } else if (field.type === 'text' && value.length > MAX_TEXT_LENGTH) {
+      errors[field.name] = `Tối đa ${MAX_TEXT_LENGTH} ký tự`
+    } else if (field.type === 'date' && !isValidDate(value)) {
+      errors[field.name] = 'Ngày không hợp lệ'
     } else if (field.type === 'enum' && !field.options.includes(value)) {
       errors[field.name] = 'Giá trị không hợp lệ'
     }

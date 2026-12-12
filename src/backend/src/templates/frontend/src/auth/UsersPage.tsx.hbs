@@ -11,8 +11,8 @@ interface UserRow {
   active: boolean
 }
 
-/** Role gán được: mọi role trừ admin (admin duy nhất là tài khoản seed), theo thứ bậc từ cao xuống thấp */
-const ASSIGNABLE_ROLES: string[] = {{{json roles}}}.filter((role: string) => role !== 'admin')
+/** Role gán được: mọi role đã khai báo, kể cả admin, theo thứ bậc từ cao xuống thấp */
+const ASSIGNABLE_ROLES: string[] = {{{json roles}}}
 const PAGE_SIZE = 10
 
 const pageStyle: CSSProperties = { padding: 24 }
@@ -21,7 +21,7 @@ const tableStyle: CSSProperties = { width: '100%', borderCollapse: 'collapse' }
 const pagerStyle: CSSProperties = { display: 'flex', gap: 8, marginTop: 16, alignItems: 'center' }
 const cellStyle: CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #ddd', textAlign: 'left' }
 
-/** Quản lý tài khoản (chỉ admin): tạo, gán role, khóa/mở khóa. Quy tắc thứ bậc do server kiểm tra. */
+/** Quản lý tài khoản (chỉ admin): tạo, gán role, khóa/mở khóa. Quy tắc quyền do server kiểm tra. */
 export default function UsersPage() {
   const { user: me } = useAuth()
   const [rows, setRows] = useState<UserRow[]>([])
@@ -97,7 +97,7 @@ export default function UsersPage() {
         <tbody>
           {rows.map((row) => {
             const self = row.id === me?.id
-            const manageable = !self && row.role !== 'admin'
+            const manageable = !self
             return (
               <tr key={row.id}>
                 <td style={cellStyle}>{row.email}</td>

@@ -67,7 +67,7 @@ export function ProjectsPage() {
           <label className="ui-field">
             <span>Workspace</span>
             <select className="ui-select" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
-              <option value="">(không thuộc workspace)</option>
+              <option value="">(không thuộc Workspace)</option>
               {workspaces.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
@@ -84,7 +84,7 @@ export function ProjectsPage() {
       {createError && <Alert>{createError}</Alert>}
       {workspaces.length > 0 && (
         <label className="ui-field project-filter">
-          <span>Lọc theo workspace</span>
+          <span>Lọc theo Workspace</span>
           <select className="ui-select" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">Tất cả</option>
             {workspaces.map((w) => (
@@ -110,7 +110,7 @@ export function ProjectsPage() {
                   cập nhật {new Date(project.updatedAt).toLocaleString('vi-VN')}
                 </span>
               </div>
-              {workspaceName(project.workspaceId) && <Badge>workspace {workspaceName(project.workspaceId)}</Badge>}
+              {workspaceName(project.workspaceId) && <Badge>Workspace {workspaceName(project.workspaceId)}</Badge>}
               {project.access === 'view' && <Badge>chỉ xem</Badge>}
               <Badge tone="accent">v{project.version}</Badge>
             </li>

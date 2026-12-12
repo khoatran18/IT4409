@@ -10,6 +10,8 @@ export const mysql: DbProfile = {
   // Healthcheck dùng -h 127.0.0.1: server tạm lúc khởi tạo image không mở TCP, nên chỉ báo healthy khi server thật đã lên
   composeService: (env) => `  db:
     image: mysql:8
+    # utf8mb4 để lưu đủ tiếng Việt và emoji; unicode_ci so sánh và tìm kiếm không phân biệt dấu, hoa thường
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     environment:
       MYSQL_DATABASE: ${env.name}
       MYSQL_USER: ${env.user}

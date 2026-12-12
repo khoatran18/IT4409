@@ -88,7 +88,7 @@ function MemberPanel({ workspace, isAdmin }: { workspace: Workspace; isAdmin: bo
         <form onSubmit={handleAdd} className="workspace-add">
           <Input label="Email thành viên" name="memberEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <label className="ui-field">
-            <span>Role trong workspace</span>
+            <span>Role trong Workspace</span>
             <select className="ui-select" value={role} onChange={(e) => setRole(e.target.value as Role)}>
               {MEMBER_ROLES.map((r) => (
                 <option key={r}>{r}</option>
@@ -124,7 +124,7 @@ export function WorkspacesPage() {
     e.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) {
-      setError('Nhập tên workspace')
+      setError('Nhập tên Workspace')
       return
     }
     setError(null)
@@ -145,14 +145,14 @@ export function WorkspacesPage() {
       {isAdmin && (
         <Card className="workspace-card">
         <form onSubmit={handleCreate} className="workspace-add">
-          <Input label="Tên workspace mới" name="workspaceName" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-          <Button type="submit" icon={Plus}>Tạo workspace</Button>
+          <Input label="Tên Workspace mới" name="workspaceName" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          <Button type="submit" icon={Plus}>Tạo Workspace</Button>
         </form>
         </Card>
       )}
       {error && <Alert>{error}</Alert>}
       {!workspaces && !error && <p className="hint">Đang tải...</p>}
-      {workspaces?.length === 0 && <div className="ui-empty">Bạn chưa thuộc workspace nào.</div>}
+      {workspaces?.length === 0 && <div className="ui-empty">Bạn chưa thuộc Workspace nào.</div>}
       {workspaces && workspaces.length > 0 && (
         <ul className="ui-list workspace-list">
           {workspaces.map((w) => (

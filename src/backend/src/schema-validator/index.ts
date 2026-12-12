@@ -18,6 +18,7 @@ import {
   STAT_METRICS,
   SYSTEM_FIELDS,
 } from './component-registry';
+import { checkDbLimits } from './db-limits';
 import { checkWorkflowNodes } from './workflow-checks';
 
 export type IssueCode = 'REQUIRED' | 'UNKNOWN_REF' | 'DUPLICATE' | 'INVALID';
@@ -95,6 +96,9 @@ export function checkProject(schema: ProjectSchema): ValidationReport {
   checkWorkflows(schema, out);
   checkHooks(schema, out);
   checkMiddleware(schema, out);
+  for (const issue of checkDbLimits(schema)) {
+    out.error(issue.path, issue.code, issue.message);
+  }
 
   return {
     valid: out.errors.length === 0,

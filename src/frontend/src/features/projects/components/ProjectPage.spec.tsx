@@ -228,7 +228,7 @@ describe('ProjectsPage', () => {
     const create = vi.spyOn(projectsApi, 'create').mockResolvedValue(detail({ id: 'n1' }))
     vi.spyOn(projectsApi, 'get').mockResolvedValue(detail({ id: 'n1' }))
     const { root } = await openProject('/projects')
-    expect(root.textContent).toContain('workspace Nhóm A')
+    expect(root.textContent).toContain('Workspace Nhóm A')
     expect(root.textContent).toContain('chỉ xem')
 
     const selects = root.querySelectorAll<HTMLSelectElement>('select')

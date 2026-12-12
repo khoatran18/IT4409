@@ -36,7 +36,7 @@ function FieldInput({ field, value, onChange }: { field: FieldMeta; value: strin
     )
   }
   const type = field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'
-  return <input type={type} step={field.type === 'number' ? 'any' : undefined} name={field.name} value={String(value)} onChange={(e) => onChange(e.target.value)} />
+  return <input type={type} step={field.type === 'number' ? 'any' : undefined} maxLength={field.type === 'string' ? 255 : undefined} name={field.name} value={String(value)} onChange={(e) => onChange(e.target.value)} />
 }
 
 /**
@@ -84,7 +84,7 @@ export default function Form({ props, events }: { props: Props; events?: Record<
     e.preventDefault()
     if (!info) return
     setFormError('')
-    const clientErrors = validate(info.fields, values)
+    const clientErrors = validate(info.fields, values, e.currentTarget as HTMLFormElement)
     setErrors(clientErrors)
     if (Object.keys(clientErrors).length > 0) return
 

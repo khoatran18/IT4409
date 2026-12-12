@@ -1,4 +1,5 @@
 import { FIELD_TYPES, type Field } from '@codeflow/schema'
+import { IDENTIFIER_PATTERN, toIdentifier } from '../../core/schema-store'
 
 interface FieldRowProps {
   field: Field
@@ -70,6 +71,13 @@ function DefaultInput({ field, onChange }: Pick<FieldRowProps, 'field' | 'onChan
 }
 
 export function FieldRow({ field, errors, path, entityNames, onChange, onRemove }: FieldRowProps) {
+  /** Rời ô tên mà còn dấu hay ký tự lạ thì tự đổi thành tên hợp lệ ("giá bán" thành giaBan). */
+  function handleBlur() {
+    if (IDENTIFIER_PATTERN.test(field.name)) return
+    const normalized = toIdentifier(field.name)
+    if (normalized) onChange({ name: normalized })
+  }
+
   const nameError = errors[`${path}.name`]
   const optionsError = errors[`${path}.options`] ?? Object.entries(errors).find(([key]) => key.startsWith(`${path}.options[`))?.[1]
   const defaultError = errors[`${path}.default`]
@@ -86,6 +94,7 @@ export function FieldRow({ field, errors, path, entityNames, onChange, onRemove 
           className="ui-input"
           value={field.name}
           onChange={(e) => onChange({ name: e.target.value })}
+          onBlur={handleBlur}
         />
         {nameError && <div className="data-error">{nameError}</div>}
       </td>

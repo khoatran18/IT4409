@@ -11,6 +11,7 @@ import {
   setDatabase,
   setDisplayField,
   setOwnerOnly,
+  toIdentifier,
   updateField,
   updateProject,
   useSchemaStore,
@@ -30,27 +31,38 @@ function entityNameError(value: string, taken: string[]): string | null {
   return null
 }
 
-/** Tên gõ dở chỉ được ghi vào schema khi hợp lệ và không trùng, nên các thao tác theo tên luôn rõ ràng. */
+/**
+ * Tên entity chỉ nhận chữ không dấu. Người dùng gõ tiếng Việt thì khi rời ô, tên tự đổi thành dạng hợp lệ
+ * ("Sản phẩm" thành SanPham). Tên gõ dở chỉ được ghi vào schema khi hợp lệ và không trùng,
+ * nên các thao tác theo tên luôn rõ ràng.
+ */
 function EntityNameInput({ entity, taken }: { entity: Entity; taken: string[] }) {
   const [draft, setDraft] = useState(entity.name)
   const error = entityNameError(draft, taken)
 
-  function handleChange(value: string) {
+  function commit(value: string) {
     setDraft(value)
     if (value !== entity.name && !entityNameError(value, taken)) {
       updateProject((p) => renameEntity(p, entity.name, value))
     }
   }
 
+  function handleBlur() {
+    if (!entityNameError(draft, taken)) return
+    const normalized = toIdentifier(draft)
+    if (normalized && normalized !== draft) commit(normalized)
+  }
+
   return (
     <div>
       <label className="data-field">
-        <span>Tên entity</span>
+        <span>Tên entity (chữ không dấu; có dấu sẽ tự đổi khi rời ô)</span>
         <input
           className="ui-input"
           aria-invalid={error ? true : undefined}
           value={draft}
-          onChange={(e) => handleChange(e.target.value)}
+          onChange={(e) => commit(e.target.value)}
+          onBlur={handleBlur}
         />
       </label>
       {error && <div className="data-error">{error}</div>}

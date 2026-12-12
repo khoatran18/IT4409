@@ -50,7 +50,7 @@ export default function {{entity.pascal}}Form() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setFormError('')
-    const clientErrors = validate({{entity.camel}}Fields, values)
+    const clientErrors = validate({{entity.camel}}Fields, values, e.currentTarget as HTMLFormElement)
     setErrors(clientErrors)
     if (Object.keys(clientErrors).length > 0) return
 
@@ -85,7 +85,7 @@ export default function {{entity.pascal}}Form() {
               checked={Boolean(values[{{{json this.name}}}])}
               onChange={(e) => setValue({{{json this.name}}}, e.target.checked)}
             />
-            {{this.name}}
+            {{this.label}}
           </label>
           {errors[{{{json this.name}}}] && <span style={errorStyle}>{errors[{{{json this.name}}}]}</span>}
         </div>
@@ -98,6 +98,7 @@ export default function {{entity.pascal}}Form() {
           <textarea
             name={{{json this.name}}}
             rows={4}
+            maxLength={65535}
             value={String(values[{{{json this.name}}}])}
             onChange={(e) => setValue({{{json this.name}}}, e.target.value)}
           />
@@ -124,6 +125,9 @@ export default function {{entity.pascal}}Form() {
             type="{{#if (eq this.type "number")}}number{{else if (eq this.type "date")}}date{{else}}text{{/if}}"
 {{#if (eq this.type "number")}}
             step="any"
+{{/if}}
+{{#if (eq this.type "string")}}
+            maxLength={255}
 {{/if}}
             name={{{json this.name}}}
             value={String(values[{{{json this.name}}}])}

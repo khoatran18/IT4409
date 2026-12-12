@@ -598,13 +598,17 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
       expect(JSON.stringify(list.body)).not.toContain('passwordHash');
     });
 
-    it('tạo user: role phải tồn tại và thấp hơn role của mình, email không trùng', async () => {
+    it('tạo user: admin tạo được mọi role kể cả admin, role phải tồn tại, email không trùng', async () => {
       const body = { email: 'n@x.com', password: 'Passw0rd-user' };
       const asAdmin = await call(api(), 'POST', '/users', {
         ...body,
+        email: 'second-admin@x.com',
         role: 'admin',
       });
-      expect(asAdmin.status).toBe(403);
+      expect(asAdmin.status).toBe(201);
+      expect(asAdmin.body.data.role).toBe('admin');
+      const secondLogin = await login(api(), 'second-admin@x.com', body.password);
+      expect(secondLogin.status).toBe(200);
       const unknown = await call(api(), 'POST', '/users', {
         ...body,
         role: 'ghost',
@@ -625,7 +629,7 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
       expect(dup.status).toBe(409);
     });
 
-    it('không tự đổi role hay khóa chính mình, không gán role ngang mình', async () => {
+    it('không tự đổi role hay khóa chính mình', async () => {
       const me = (await call(api(), 'GET', '/auth/me')).body.data;
       expect(
         (await call(api(), 'PUT', `/users/${me.id}/role`, { role: 'user' }))
@@ -634,13 +638,6 @@ describe.each(samples)('gói zip từ $name', ({ name }) => {
       expect(
         (await call(api(), 'PUT', `/users/${me.id}/status`, { active: false }))
           .status,
-      ).toBe(403);
-      expect(
-        (
-          await call(api(), 'PUT', `/users/${viewer.id}/role`, {
-            role: 'admin',
-          })
-        ).status,
       ).toBe(403);
       expect(
         (

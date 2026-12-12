@@ -39,10 +39,10 @@ describe('WorkspacesPage', () => {
   it('admin tạo workspace mới', async () => {
     const create = vi.spyOn(workspacesApi, 'create').mockResolvedValue(workspace)
     const root = await open()
-    await click(button(root, 'Tạo workspace'))
-    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Nhập tên workspace')
+    await click(button(root, 'Tạo Workspace'))
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe('Nhập tên Workspace')
     await setValue(root.querySelector<HTMLInputElement>('input[name="workspaceName"]')!, ' Nhóm B ')
-    await click(button(root, 'Tạo workspace'))
+    await click(button(root, 'Tạo Workspace'))
     await flush()
     expect(create).toHaveBeenCalledWith('Nhóm B')
   })

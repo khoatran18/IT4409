@@ -3,7 +3,7 @@ import type { ListQuery } from '../../lib/query';
 import type { AuthUser } from '../../middleware/auth';
 import { HttpError } from '../../middleware/errorHandler';
 import { hashPassword } from '../auth/auth.service';
-import { ROLES, roleRank } from '../auth/permissions';
+import { ROLES } from '../auth/permissions';
 
 const PUBLIC_FIELDS = { id: true, email: true, role: true, active: true, createdAt: true, updatedAt: true } as const;
 
@@ -17,22 +17,18 @@ function assertKnownRole(role: string) {
   }
 }
 
-/** Chỉ được gán role thấp hơn role của mình (số hạng lớn hơn) */
+/** Admin gán được mọi role đã khai báo, kể cả admin; role khác không có quyền quản lý tài khoản */
 function assertCanAssign(actor: AuthUser, role: string) {
   assertKnownRole(role);
-  if (roleRank(role) <= roleRank(actor.role)) {
-    throw forbidden('Không thể gán role cao hơn hoặc bằng role của bạn');
-  }
+  if (actor.role !== 'admin') throw forbidden('Chỉ admin được gán role');
 }
 
-/** Không tự thao tác trên mình và không thao tác trên tài khoản cùng cấp hoặc cao hơn */
+/** Admin thao tác được trên mọi tài khoản, trừ chính mình (tránh tự hạ quyền hay tự khóa) */
 async function loadManageable(actor: AuthUser, id: string) {
   const target = await prisma.user.findUnique({ where: { id }, select: PUBLIC_FIELDS });
   if (!target) throw new HttpError(404, 'NOT_FOUND', 'Tài khoản không tồn tại');
   if (target.id === actor.id) throw forbidden('Không thể tự đổi role hoặc khóa chính mình');
-  if (roleRank(target.role) <= roleRank(actor.role)) {
-    throw forbidden('Không thể thao tác trên tài khoản có role cao hơn hoặc bằng bạn');
-  }
+  if (actor.role !== 'admin') throw forbidden('Chỉ admin được quản lý tài khoản');
   return target;
 }
 
