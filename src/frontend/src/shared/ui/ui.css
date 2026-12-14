@@ -227,3 +227,11 @@
   color: inherit;
   cursor: pointer;
 }
+
+/* Responsive: bảng rộng hơn màn hình thì cuộn ngang trong khung */
+@media (max-width: 768px) {
+  .ui-table {
+    display: block;
+    overflow-x: auto;
+  }
+}

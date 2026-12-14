@@ -4718,7 +4718,11 @@ export default function Grid({
         )
       ],
   };
-  return <div style={style}>{children}</div>;
+  return (
+    <div className="grid-columns" style={style}>
+      {children}
+    </div>
+  );
 }
 ",
     "path": "frontend/src/components/Grid.tsx",
@@ -5184,7 +5188,11 @@ const cardStyle: CSSProperties = {
   minWidth: 160,
 };
 const labelStyle: CSSProperties = { fontSize: 13, color: '#666' };
-const valueStyle: CSSProperties = { fontSize: 28, fontWeight: 600 };
+const valueStyle: CSSProperties = {
+  fontSize: 28,
+  fontWeight: 600,
+  color: 'var(--accent)',
+};
 const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 };
 
 /** Thẻ thống kê: gọi \`/<entity>/stats\` với metric, field và (tùy chọn) một điều kiện lọc. */
@@ -5322,6 +5330,7 @@ const headStyle: CSSProperties = {
 const actionsStyle: CSSProperties = { ...cellStyle, display: 'flex', gap: 8 };
 const pagerStyle: CSSProperties = {
   display: 'flex',
+  flexWrap: 'wrap',
   gap: 8,
   alignItems: 'center',
 };
@@ -5678,59 +5687,61 @@ function EntityTable({
           {error}
         </p>
       )}
-      <table style={tableStyle}>
-        <thead>
-          <tr>
-            {columns.map((field) => (
-              <th
-                key={field.name}
-                style={headStyle}
-                onClick={() => toggleSort(sortKey(field))}
-              >
-                {field.name}
-                {sortMark(sortKey(field))}
-              </th>
-            ))}
-            {(canUpdate || canDelete) && <th style={cellStyle} />}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr
-              key={row.id}
-              onClick={() =>
-                fire('onRowClick', { values: row, params: { id: row.id } })
-              }
-            >
+      <div className="table-scroll">
+        <table style={tableStyle}>
+          <thead>
+            <tr>
               {columns.map((field) => (
-                <td key={field.name} style={cellStyle}>
-                  {formatValue(row[field.name], field.type)}
-                </td>
+                <th
+                  key={field.name}
+                  style={headStyle}
+                  onClick={() => toggleSort(sortKey(field))}
+                >
+                  {field.name}
+                  {sortMark(sortKey(field))}
+                </th>
               ))}
-              {(canUpdate || canDelete) && (
-                <td style={actionsStyle} onClick={(e) => e.stopPropagation()}>
-                  {canUpdate && (
-                    <button
-                      type="button"
-                      onClick={() => navigate(\`\${info.path}/\${row.id}/edit\`)}
-                    >
-                      Sửa
-                    </button>
-                  )}
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(row)}
-                    >
-                      Xóa
-                    </button>
-                  )}
-                </td>
-              )}
+              {(canUpdate || canDelete) && <th style={cellStyle} />}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.id}
+                onClick={() =>
+                  fire('onRowClick', { values: row, params: { id: row.id } })
+                }
+              >
+                {columns.map((field) => (
+                  <td key={field.name} style={cellStyle}>
+                    {formatValue(row[field.name], field.type)}
+                  </td>
+                ))}
+                {(canUpdate || canDelete) && (
+                  <td style={actionsStyle} onClick={(e) => e.stopPropagation()}>
+                    {canUpdate && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(\`\${info.path}/\${row.id}/edit\`)}
+                      >
+                        Sửa
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(row)}
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
       {loading && <p>Đang tải...</p>}
       <div style={pagerStyle}>
@@ -5801,7 +5812,6 @@ export default function Unsupported({ type }: { type: string }) {
 // Khung chung của app: menu theo quyền, thông báo (toast) của Show message, nút đổi mật khẩu,
 // đăng xuất.
 
-import type { CSSProperties } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { MessageProvider } from '../runtime/PageState';
@@ -5837,27 +5847,6 @@ const accountMenu: MenuItem[] = [
 
 const menu: MenuItem[] = [...entityMenu, ...pageMenu, ...accountMenu];
 
-const shellStyle: CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: '220px 1fr',
-  minHeight: '100vh',
-};
-const sidebarStyle: CSSProperties = {
-  display: 'grid',
-  alignContent: 'start',
-  gap: 8,
-  padding: 16,
-  borderRight: '1px solid #ddd',
-};
-const headerStyle: CSSProperties = {
-  display: 'flex',
-  justifyContent: 'flex-end',
-  alignItems: 'center',
-  gap: 12,
-  padding: 12,
-  borderBottom: '1px solid #ddd',
-};
-
 export default function AppLayout() {
   const { user, can, logout } = useAuth();
   const items = menu.filter((item) => {
@@ -5870,8 +5859,8 @@ export default function AppLayout() {
 
   return (
     <MessageProvider>
-      <div style={shellStyle}>
-        <nav style={sidebarStyle}>
+      <div className="app-shell">
+        <nav className="app-sidebar">
           <strong>school-admin</strong>
           {items.map((item) => (
             <NavLink key={item.route} to={item.route}>
@@ -5879,8 +5868,8 @@ export default function AppLayout() {
             </NavLink>
           ))}
         </nav>
-        <div>
-          <header style={headerStyle}>
+        <div className="app-main">
+          <header className="app-header">
             <span>{user?.email}</span>
             <button type="button" onClick={logout}>
               Đăng xuất
@@ -6727,6 +6716,7 @@ const PAGE_SIZE = 10;
 const pageStyle: CSSProperties = { padding: 24 };
 const barStyle: CSSProperties = {
   display: 'flex',
+  flexWrap: 'wrap',
   gap: 8,
   alignItems: 'center',
   marginBottom: 16,
@@ -6745,6 +6735,7 @@ const sortableStyle: CSSProperties = {
 const actionsStyle: CSSProperties = { ...cellStyle, display: 'flex', gap: 8 };
 const pagerStyle: CSSProperties = {
   display: 'flex',
+  flexWrap: 'wrap',
   gap: 8,
   alignItems: 'center',
   marginTop: 16,
@@ -6850,53 +6841,55 @@ export default function StudentList() {
         {can(ENTITY, 'create') && <Link to="/students/new">Thêm mới</Link>}
       </div>
       {error && <p role="alert">{error}</p>}
-      <table style={tableStyle}>
-        <thead>
-          <tr>
-            <th style={sortableStyle} onClick={() => toggleSort('name')}>
-              name
-              {sortMark('name')}
-            </th>
-            <th style={sortableStyle} onClick={() => toggleSort('email')}>
-              email
-              {sortMark('email')}
-            </th>
-            <th style={sortableStyle} onClick={() => toggleSort('age')}>
-              age
-              {sortMark('age')}
-            </th>
-            {(canUpdate || canDelete) && <th style={cellStyle} />}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td style={cellStyle}>
-                <Link to={\`/students/\${row.id}\`}>
-                  {formatValue(row.name, 'string') || row.id}
-                </Link>
-              </td>
-              <td style={cellStyle}>{formatValue(row.email, 'string')}</td>
-              <td style={cellStyle}>{formatValue(row.age, 'number')}</td>
-              {(canUpdate || canDelete) && (
-                <td style={actionsStyle}>
-                  {canUpdate && (
-                    <Link to={\`/students/\${row.id}/edit\`}>Sửa</Link>
-                  )}
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(row)}
-                    >
-                      Xóa
-                    </button>
-                  )}
-                </td>
-              )}
+      <div className="table-scroll">
+        <table style={tableStyle}>
+          <thead>
+            <tr>
+              <th style={sortableStyle} onClick={() => toggleSort('name')}>
+                name
+                {sortMark('name')}
+              </th>
+              <th style={sortableStyle} onClick={() => toggleSort('email')}>
+                email
+                {sortMark('email')}
+              </th>
+              <th style={sortableStyle} onClick={() => toggleSort('age')}>
+                age
+                {sortMark('age')}
+              </th>
+              {(canUpdate || canDelete) && <th style={cellStyle} />}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td style={cellStyle}>
+                  <Link to={\`/students/\${row.id}\`}>
+                    {formatValue(row.name, 'string') || row.id}
+                  </Link>
+                </td>
+                <td style={cellStyle}>{formatValue(row.email, 'string')}</td>
+                <td style={cellStyle}>{formatValue(row.age, 'number')}</td>
+                {(canUpdate || canDelete) && (
+                  <td style={actionsStyle}>
+                    {canUpdate && (
+                      <Link to={\`/students/\${row.id}/edit\`}>Sửa</Link>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(row)}
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
       {loading && <p>Đang tải...</p>}
       <div style={pagerStyle}>
@@ -7220,6 +7213,8 @@ export function isStringList(value: unknown): value is string[] {
     Roboto,
     sans-serif;
   color: #1f2530;
+  /* Checkbox, radio theo màu nhấn */
+  accent-color: var(--accent);
 }
 
 body {
@@ -7236,9 +7231,16 @@ a:hover {
   text-decoration: underline;
 }
 
+/* Mục menu đang chọn: nền nhạt theo màu nhấn của project */
+nav a {
+  padding: 4px 8px;
+  border-radius: var(--radius);
+}
+
 nav a.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   font-weight: 600;
-  text-decoration: underline;
+  text-decoration: none;
 }
 
 h1,
@@ -7303,6 +7305,11 @@ table {
   background: #fff;
 }
 
+/* Tiêu đề bảng có viền dưới màu nhấn (th dùng style nội tuyến nên cần !important) */
+thead th {
+  border-bottom: 2px solid var(--accent) !important;
+}
+
 tbody tr:hover {
   background: #f1f5fb;
 }
@@ -7347,6 +7354,79 @@ tbody tr:hover {
   color: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+/* Khung chung: menu bên trái, nội dung bên phải */
+.app-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.app-sidebar {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border-right: 1px solid #ddd;
+}
+
+.app-main {
+  min-width: 0;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid #ddd;
+}
+
+/* Bảng rộng hơn màn hình thì cuộn ngang trong khung, không làm vỡ trang */
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* Responsive: 2 mốc. Máy tính bảng và nhỏ hơn */
+@media (max-width: 768px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Menu bên trái chuyển thành thanh ngang ở đầu trang, tự xuống dòng */
+  .app-sidebar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px;
+    border-right: 0;
+    border-bottom: 1px solid #ddd;
+  }
+
+  /* Lưới nhiều cột còn tối đa 2 cột */
+  .grid-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Điện thoại */
+@media (max-width: 480px) {
+  .app-header {
+    justify-content: space-between;
+  }
+
+  /* Lưới chỉ còn 1 cột */
+  .grid-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  main {
+    padding: 16px !important;
+  }
 }
 ",
     "path": "frontend/src/styles.css",

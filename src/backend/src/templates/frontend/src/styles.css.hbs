@@ -11,6 +11,8 @@
   --danger: #b91c1c;
   font: 15px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
   color: #1f2530;
+  /* Checkbox, radio theo màu nhấn */
+  accent-color: var(--accent);
 }
 
 body {
@@ -27,9 +29,16 @@ a:hover {
   text-decoration: underline;
 }
 
+/* Mục menu đang chọn: nền nhạt theo màu nhấn của project */
+nav a {
+  padding: 4px 8px;
+  border-radius: var(--radius);
+}
+
 nav a.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   font-weight: 600;
-  text-decoration: underline;
+  text-decoration: none;
 }
 
 h1,
@@ -94,6 +103,11 @@ table {
   background: #fff;
 }
 
+/* Tiêu đề bảng có viền dưới màu nhấn (th dùng style nội tuyến nên cần !important) */
+thead th {
+  border-bottom: 2px solid var(--accent) !important;
+}
+
 tbody tr:hover {
   background: #f1f5fb;
 }
@@ -138,4 +152,77 @@ tbody tr:hover {
   color: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+/* Khung chung: menu bên trái, nội dung bên phải */
+.app-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.app-sidebar {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border-right: 1px solid #ddd;
+}
+
+.app-main {
+  min-width: 0;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid #ddd;
+}
+
+/* Bảng rộng hơn màn hình thì cuộn ngang trong khung, không làm vỡ trang */
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* Responsive: 2 mốc. Máy tính bảng và nhỏ hơn */
+@media (max-width: 768px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Menu bên trái chuyển thành thanh ngang ở đầu trang, tự xuống dòng */
+  .app-sidebar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px;
+    border-right: 0;
+    border-bottom: 1px solid #ddd;
+  }
+
+  /* Lưới nhiều cột còn tối đa 2 cột */
+  .grid-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Điện thoại */
+@media (max-width: 480px) {
+  .app-header {
+    justify-content: space-between;
+  }
+
+  /* Lưới chỉ còn 1 cột */
+  .grid-columns {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  main {
+    padding: 16px !important;
+  }
 }

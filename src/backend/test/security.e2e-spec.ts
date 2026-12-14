@@ -405,6 +405,7 @@ describe('Bảo mật API Studio (e2e)', () => {
     expect(audits.map(({ action }) => action)).toEqual([
       'grant.create',
       'grant.update',
+      'project.create',
     ]);
     const editable = await http().get(path).set(b).expect(200);
     expect(editable.body.data.access).toBe('edit');

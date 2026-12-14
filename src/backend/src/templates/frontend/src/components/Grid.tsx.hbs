@@ -12,5 +12,5 @@ export default function Grid({ props, children }: { props: Props; children?: Rea
     gap: num(props.gap, 16),
     alignItems: ALIGN[oneOf(props.align, ['start', 'center', 'end', 'stretch'] as const, 'stretch')],
   }
-  return <div style={style}>{children}</div>
+  return <div className="grid-columns" style={style}>{children}</div>
 }

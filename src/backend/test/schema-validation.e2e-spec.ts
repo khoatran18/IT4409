@@ -12,6 +12,7 @@ import { ConfigService } from '../src/config/config.service';
 import { GenerateController } from '../src/modules/generate/generate.controller';
 import { GenerateService } from '../src/modules/generate/generate.service';
 import { ProjectsController } from '../src/modules/projects/projects.controller';
+import { AuditService } from '../src/modules/audit/audit.service';
 import { ProjectsService } from '../src/modules/projects/projects.service';
 import { LIMITS } from '../src/schema-validator/db-limits';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -55,6 +56,7 @@ describe('Kiểm tra schema qua HTTP', () => {
       providers: [
         ProjectsService,
         GenerateService,
+        { provide: AuditService, useValue: { record: jest.fn() } },
         {
           provide: ConfigService,
           useValue: { env: { TRUST_PROXY: 'false', CORS_ORIGIN: false } },

@@ -3,15 +3,15 @@
 title Kiến trúc tổng thể
 
 node "Trình duyệt" as BR #E3F2FD {
-  component "Frontend\nReact, Vite" as FE
+  component "Frontend\n(React)" as FE
 }
 node "Docker" as DK #E8F5E9 {
-  component "Backend\nNestJS, cổng 3100" as BE
-  database "Postgres 16\nLưu tài khoản, project, Project Schema\ncổng 5433" as PG #FFF3E0
-  database "Redis 7\nĐếm request để giới hạn tốc độ\ncổng 6379" as RD #FFEBEE
+  component "Backend\n(NestJS)" as BE
+  database "Postgres 16" as PG #FFF3E0
+  database "Redis 7\n(Rate Limit)" as RD #FFEBEE
 }
 
-FE --> BE : HTTP /api/v1 (JWT)
+FE --> BE : HTTP /api/v1
 BE --> PG : Prisma
 BE --> RD : ioredis
 @enduml

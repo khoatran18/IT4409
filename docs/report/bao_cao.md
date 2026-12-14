@@ -2,8 +2,8 @@
 
 Học phần: Công nghệ Web và dịch vụ trực tuyến · Giảng viên hướng dẫn: thầy Đỗ Bá Lâm · Hà Nội - 2026
 
-> Các sơ đồ nằm ở `docs/puml/*.puml` (PlantUML). Mỗi mục "Hình" bên dưới trỏ tới đúng file nguồn.
-> Xuất ảnh: `plantuml -tpng docs/puml/*.puml` (include `_style.iuml` dùng chung).
+> Các sơ đồ trong báo cáo được lưu tại `docs/puml/*.puml` (PlantUML) với file giao diện dùng chung `_style.iuml`.
+> Lệnh xuất ảnh: `plantuml -tpng docs/puml/*.puml`
 
 ---
 
@@ -11,148 +11,210 @@ Học phần: Công nghệ Web và dịch vụ trực tuyến · Giảng viên h
 
 | STT | Họ và tên | Công việc phụ trách | Đóng góp |
 |---|---|---|---|
-| 1 | Trần Minh Khoa (20235121) | • Package schema Zod, Project Schema, `TemplateContext` và schema mẫu; workspace pnpm, Docker Compose PostgreSQL/Redis, script gốc.<br>• Backend Studio NestJS: auth/JWT/refresh, users, project CRUD khóa `version`, workspace, thành viên, grants, policy và audit.<br>• Middleware: logger, Redis rate limit, JWT/roles guard, error filter, interceptor dữ liệu và `TRUST_PROXY`.<br>• Validator/generator: các mã lỗi schema, luật `ref`, pipeline render/Prettier/ZIP, adapter PostgreSQL/MySQL, secrets và EOL.<br>• Template backend Express 5/Prisma 7/Zod: CRUD, auth/RBAC, quan hệ, tìm kiếm/thống kê, seed, Docker và README.<br>• Trang quản trị Studio; E2E PostgreSQL/MySQL, tài liệu, CI/CD và deployment. | 50% |
-| 2 | Manh | • Core editor: component registry, Zustand store và operations cho node, page, workflow.<br>• UI editor: canvas dnd-kit kéo thả/lồng container, Grid, di chuyển/xóa, palette, properties, page và route.<br>• Workflow editor React Flow, chọn field cho Stat và cấu hình bộ lọc.<br>• Renderer/preview: dữ liệu mẫu, mô phỏng workflow, binding field/ref/Stat và lọc cột.<br>• Template frontend Vite: router, auth/layout, trang CRUD, 11 component, runtime, styles, Docker và Nginx.<br>• Sinh JSX/workflow; kiểm thử template (4 schema), renderer/editor, kitchen-sink và README frontend. | 50% |
+| 1 | Trần Minh Khoa (20235121) | • Thiết kế cấu trúc Project Schema dùng chung; cấu hình workspace và môi trường cơ sở dữ liệu (PostgreSQL, Redis).<br>• Xây dựng Studio Backend (NestJS): xác thực, phân quyền, quản lý dự án (kiểm soát xung đột khi sửa đồng thời), workspace và chia sẻ quyền.<br>• Xây dựng các lớp bảo vệ API (ghi log, giới hạn tần suất bằng Redis, kiểm tra dữ liệu đầu vào, xử lý lỗi thống nhất).<br>• Phát triển bộ kiểm tra schema, bộ sinh mã nguồn (hỗ trợ PostgreSQL/MySQL) và template backend cho ứng dụng sinh ra (Express, Prisma).<br>• Xây dựng trang quản trị Studio, viết kiểm thử toàn trình (E2E), thiết lập CI/CD và triển khai hệ thống. | 50% |
+| 2 | Đỗ Đức Mạnh (20235151) | • Xây dựng lõi editor: danh mục component, quản lý trạng thái bằng Zustand và các thao tác thêm, sửa, xóa trên trang, thành phần giao diện và workflow.<br>• Phát triển giao diện thiết kế kéo thả (dnd-kit), chỉnh sửa thuộc tính và quản lý định tuyến trang.<br>• Xây dựng trình vẽ workflow (React Flow), cấu hình thống kê và bộ lọc dữ liệu.<br>• Phát triển tính năng xem trước ứng dụng với dữ liệu mẫu và mô phỏng workflow.<br>• Phát triển template frontend cho ứng dụng sinh ra (React, Vite, Nginx, Docker) và viết kiểm thử cho editor, bộ hiển thị xem trước (renderer), template. | 50% |
 | | **Tổng mức đóng góp** | | **100%** |
+
+### Thống kê commit trên GitHub
+
+![Thống kê commit trên GitHub (Insights → Contributors)](../asset/commit_github_web.png)
+
+Trên biểu đồ thống kê, số lượng dòng code thêm mới của Trần Minh Khoa chênh lệch khá nhiều so với Đỗ Đức Mạnh. Tuy nhiên, phần lớn số dòng này đến từ các file khóa phụ thuộc (lockfile) và các file snapshot test được sinh tự động khi đẩy lên GitHub, nên không phản ánh trực tiếp khối lượng mã nguồn viết tay. Tỷ lệ đóng góp thực tế (50% – 50%) được đánh giá dựa trên phân công công việc cụ thể ở bảng trên.
 
 ---
 
 ## Lời cảm ơn
 
-Trong quá trình thực hiện đề tài **Hệ thống tự động sinh mã nguồn từ kéo thả và workflow** thuộc học phần *Công nghệ Web và dịch vụ trực tuyến*, nhóm chúng em đã có cơ hội tìm hiểu cách kết hợp giao diện trực quan, mô hình workflow và kỹ thuật sinh mã nguồn để hỗ trợ xây dựng ứng dụng.
+Trong quá trình thực hiện đề tài **Hệ thống tự động sinh mã nguồn từ kéo thả và workflow** thuộc học phần *Công nghệ Web và dịch vụ trực tuyến*, nhóm chúng em đã có cơ hội nghiên cứu sâu hơn về cách kết hợp giao diện thiết kế trực quan, mô hình hóa luồng xử lý (workflow) và kỹ thuật sinh mã nguồn tự động để giải quyết bài toán xây dựng ứng dụng web.
 
-Nhóm xin chân thành cảm ơn thầy Đỗ Bá Lâm, giảng viên hướng dẫn học phần, đã giảng dạy, định hướng và góp ý cho nhóm trong quá trình thực hiện đề tài. Những hướng dẫn của thầy giúp nhóm hoàn thiện cách tiếp cận từ phân tích yêu cầu, thiết kế hệ thống đến triển khai sản phẩm.
+Nhóm xin gửi lời cảm ơn chân thành đến thầy Đỗ Bá Lâm — giảng viên hướng dẫn học phần — đã tận tình giảng dạy, định hướng và đóng góp nhiều ý kiến quý báu trong suốt quá trình thực hiện đề tài. Những chỉ dẫn của thầy đã giúp nhóm hoàn thiện tư duy từ khâu phân tích yêu cầu, thiết kế kiến trúc đến triển khai và kiểm thử sản phẩm.
 
-Nhóm cũng xin cảm ơn các thành viên đã phối hợp trong quá trình nghiên cứu, xây dựng, kiểm thử và hoàn thiện báo cáo. Nhóm mong nhận được góp ý của thầy để tiếp tục cải thiện sản phẩm.
+Nhóm cũng cảm ơn sự phối hợp, hỗ trợ lẫn nhau giữa các thành viên để cùng hoàn thành sản phẩm và báo cáo này. Nhóm rất mong nhận được những nhận xét, góp ý từ thầy để tiếp tục hoàn thiện đề tài hơn nữa.
 
 *Nhóm thực hiện đề tài*
 
 ---
 
-## 1. Giới thiệu
+## Tóm tắt
+Đề tài xây dựng **CodeFlow Studio**, hệ thống no-code cho phép người dùng khai báo dữ liệu, kéo thả giao diện và vẽ workflow để tự động sinh ra một ứng dụng quản trị hoàn chỉnh (frontend, backend, Docker) chạy được bằng một lệnh. Hệ thống gồm giao diện editor (React), máy chủ Studio (NestJS, PostgreSQL, Redis) và bộ sinh mã nguồn; ứng dụng sinh ra hỗ trợ đăng nhập, phân quyền theo vai trò, thêm sửa xóa, quan hệ giữa các bảng, thống kê và workflow chạy thật. Hệ thống được triển khai bằng Docker Compose, Kubernetes và Render, có kiểm thử tự động và các cơ chế bảo mật nhiều lớp.
 
-### 1.1. Bài toán
-Xây dựng một ứng dụng quản trị dữ liệu thường lặp lại cùng một khuôn: bảng CSDL, API CRUD, đăng nhập, phân quyền, giao diện danh sách/biểu mẫu. **Codeflow Studio** là hệ thống *no-code*: người dùng khai báo dữ liệu, kéo thả giao diện và vẽ workflow, hệ thống **sinh ra mã nguồn hoàn chỉnh** (frontend + backend + Docker) để chạy ngay bằng `docker compose up`.
-
-Thuật ngữ:
-- **Studio**: hệ thống no-code (editor + API quản lý project + bộ sinh mã).
-- **UserApp**: ứng dụng được sinh ra.
-- **Project Schema**: tài liệu JSON mô tả toàn bộ UserApp (entity, role, quyền, trang, workflow); là hợp đồng duy nhất giữa editor và generator.
-
-### 1.2. Phạm vi chức năng
-| Nhóm | Chức năng |
-|---|---|
-| Studio | Đăng ký/đăng nhập (JWT + refresh xoay vòng; tự đăng ký luôn là `user`, admin tạo tài khoản cho mọi role); CRUD project với khóa lạc quan `version`; workspace và thành viên; cấp quyền `view`/`edit` theo project kèm audit log |
-| Editor | Kéo thả 13 component (lồng container, Grid, Stat, Chart), Properties dựng từ registry, quản lý trang/route, workflow editor (8 loại node, gồm Confirm, Set variable, Delay, For each), Preview bằng dữ liệu mẫu; chỉnh giao diện (màu nhấn, bo góc) và middleware của app sinh ra |
-| Generator | Validate schema → sinh backend + frontend + Docker → ZIP; xem trước code; PostgreSQL và MySQL |
-| UserApp | CRUD theo entity, đăng nhập, RBAC theo ma trận C/R/U/D, owner-only, quan hệ 1-n, lọc cột, thống kê (`Stat`) và biểu đồ (`Chart`), workflow chạy thật, hook server (`afterCreate/Update/Delete`), quản lý người dùng |
-
-### 1.3. Công nghệ
-| Lớp | Công nghệ |
-|---|---|
-| Hợp đồng | TypeScript, Zod, tsup (`src/schema`) |
-| Studio backend | NestJS, Prisma 7, PostgreSQL 16, Redis 7 (rate limit), JWT |
-| Generator | Handlebars, Prettier, fflate (ZIP) |
-| Studio frontend | React, Vite, React Router, Zustand, dnd-kit, React Flow (`@xyflow/react`), Vitest |
-| UserApp sinh ra | Express 5, Prisma 7 (adapter Postgres/MariaDB), Zod, React, Nginx, Docker Compose |
-| Kiểm thử | Jest (unit, snapshot, e2e), Vitest |
+- **Mã nguồn (GitHub, public):** https://github.com/khoatran18/IT4409
+- **Website online:** https://codeflow-frontend-gp7q.onrender.com
 
 ---
 
-## 2. Phân tích yêu cầu
+## 1. Đặt vấn đề
+
+### 1.1. Bài toán
+Nhiều cá nhân và doanh nghiệp có nhu cầu xây dựng các ứng dụng quản lý chuyên biệt (như quản lý kho, bán hàng hay chăm sóc khách hàng) nhưng thiếu kiến thức lập trình. **Codeflow Studio** được phát triển như một nền tảng *no-code* giúp người dùng không chuyên về kỹ thuật tự thiết kế và xuất ra mã nguồn hoàn chỉnh theo đúng bài toán thực tế. Thông qua thao tác khai báo dữ liệu, kéo thả giao diện và thiết kế *workflow* trực quan, hệ thống tự động sinh trọn bộ mã nguồn gồm giao diện, server, database và cấu hình triển khai.
+- **Studio**: Nền tảng no-code bao gồm trình thiết kế giao diện, API quản lý dự án và bộ sinh mã nguồn.
+- **UserApp**: Ứng dụng hoàn chỉnh được Studio sinh ra cho người dùng.
+- **Project Schema**: Tài liệu JSON mô tả toàn bộ cấu trúc của một UserApp (dữ liệu, vai trò, phân quyền, giao diện, workflow), đóng vai trò cầu nối thống nhất giữa trình thiết kế và bộ sinh mã.
+
+### 1.2. Phạm vi chức năng
+
+| Nhóm chức năng | Mô tả chính |
+|---|---|
+| Quản lý tài khoản và dự án | Đăng ký, đăng nhập, phân quyền tài khoản theo vai trò (`admin`, `staff`, `user`); tạo, lưu trữ và chia sẻ dự án với quyền xem hoặc chỉnh sửa. |
+| Thiết kế ứng dụng trực quan | Khai báo thực thể và trường dữ liệu; kéo thả giao diện theo trang; thiết kế workflow; tùy chỉnh giao diện và xem trước ngay với dữ liệu mẫu. |
+| Sinh mã nguồn | Kiểm tra tính hợp lệ của dự án; xem trước mã nguồn; đóng gói và tải về dưới dạng file ZIP; hỗ trợ cơ sở dữ liệu PostgreSQL và MySQL. |
+| Ứng dụng sinh ra (UserApp) | Có sẵn tính năng đăng nhập, phân quyền theo vai trò, thao tác thêm/xem/sửa/xóa (CRUD) trên các bảng có liên kết dữ liệu, tìm kiếm, lọc, thống kê, biểu đồ, thực thi workflow và quản lý người dùng. |
+
+---
+
+## 2. Phân tích bài toán và yêu cầu
 
 ### 2.1. Tác nhân và use case
-Ba role của Studio theo thứ bậc `admin > staff > user`; UserApp có `admin`, các role tùy chọn và `user`.
+Hệ thống phân tách rõ hai nhóm người dùng:
+- **Trên Studio**: Gồm 3 vai trò phân cấp theo thứ bậc `admin > staff > user`, đảm nhiệm từ quản trị hệ thống đến tạo, chỉnh sửa và chia sẻ dự án.
+- **Trên UserApp**: Mặc định có `admin` và `user`, đồng thời cho phép người tạo dự án định nghĩa thêm các vai trò tùy chỉnh phù hợp với nghiệp vụ riêng.
 
 *Hình 2.1 – Use case: `docs/puml/01_use_case.puml`*
 
 ### 2.2. Yêu cầu phi chức năng
-| Yêu cầu | Cách đáp ứng |
+
+| Yêu cầu | Giải pháp đáp ứng |
 |---|---|
-| Đầu ra xác định, kiểm thử được | `pack()` sắp xếp file theo path; test snapshot |
-| An toàn khi sinh mã | Giá trị người dùng đi qua `JSON.stringify` / helper `json`; tên thẻ JSX và `op`/`kind` của workflow chỉ nhận từ danh sách cố định; Zod giới hạn tên ở dạng identifier |
-| Bảo mật bí mật | Secret sinh ngẫu nhiên mỗi lần Generate; tài khoản admin chỉ nằm trong ZIP, không ghi DB/log; "Xem code" dùng giá trị điền sẵn |
-| Chịu lỗi hạ tầng | Rate limit Redis fail-open |
-| Cập nhật đồng thời | Khóa lạc quan `version` (409 khi lệch) |
+| Bảo mật | Dữ liệu gửi lên đều được backend kiểm tra chặt chẽ; xác thực bằng token có thời hạn; phân quyền theo vai trò và giới hạn tần suất request. Khóa ký token (JWT) và mật khẩu database của UserApp được tạo ngẫu nhiên theo từng lần xuất mã; mọi nội dung người dùng cấu hình đều được làm sạch để tránh chèn mã độc vào mã nguồn sinh ra. |
+| Khả năng chịu lỗi | Nếu bộ nhớ đệm Redis (dùng để giới hạn tần suất truy cập) gặp sự cố, các API thông thường vẫn hoạt động; riêng tác vụ đăng nhập và sinh mã sẽ tạm ngưng để tránh bị lạm dụng. Hệ thống phát hiện xung đột nếu có nhiều người cùng sửa một dự án, đồng thời UserApp biết tự chờ cơ sở dữ liệu sẵn sàng trước khi khởi chạy. |
+| Tính dễ sử dụng | Giao diện có hướng dẫn trực tiếp, đánh dấu rõ các trường bắt buộc và chỉ cho phép sinh mã khi cấu hình dự án đã hợp lệ. |
 
 ---
 
-## 3. Thiết kế hệ thống
+## 3. Phân tích và thiết kế hệ thống
 
 ### 3.1. Kiến trúc tổng thể
-Monorepo pnpm gồm 3 gói: `src/schema` (hợp đồng), `src/backend` (API + generator + template), `src/frontend` (editor). Cả backend và frontend cùng import Zod/type từ `@codeflow/schema`, nên Project Schema là nguồn sự thật duy nhất. Hai khái niệm dùng xuyên suốt: **CodeFlow** là công cụ Studio cùng bộ sinh code; **UserApp** là ứng dụng trong file zip do CodeFlow sinh ra.
+Hệ thống Studio được tổ chức theo mô hình **client-server**:
+- **Client:** giao diện web (React) chạy trên trình duyệt, gửi yêu cầu tới server qua API.
+- **Server:** máy chủ API (NestJS), bên trong tổ chức theo kiến trúc **3 tầng** (Controller, Service, Repository), được trình bày ở mục 3.2.
+- **Lưu trữ:** PostgreSQL lưu dữ liệu, Redis dùng để đếm số request.
 
 *Hình 3.1 – Kiến trúc tổng thể: `docs/puml/02_system_architecture.puml`*
 
 ### 3.2. Studio backend
-Mỗi module NestJS đảm nhiệm một nhóm API dưới tiền tố `/api/v1` và theo **3 tầng**: Controller (nhận HTTP) → Service (nghiệp vụ, kiểm tra quyền, transaction) → Prisma (truy cập PostgreSQL). Trước khi vào controller, mọi request đi qua lớp bảo vệ toàn cục: header bảo mật, log kèm mã yêu cầu, CORS, chặn body không phải JSON, `ValidationPipe`, rồi các guard theo thứ tự `RateLimitGuard` → `JwtAuthGuard` → `RolesGuard`. Kết quả bọc `{data}` bởi interceptor, lỗi chuẩn hóa bởi `AllExceptionsFilter`.
+Backend được chia thành các module theo từng nhóm chức năng, bên trong mỗi module tổ chức theo 3 tầng quen thuộc: **Controller** (tiếp nhận request) → **Service** (xử lý nghiệp vụ và kiểm tra quyền) → **Repository** (truy cập cơ sở dữ liệu, thực hiện qua Prisma).
 
-| Module | Endpoint chính |
+Trước khi đi vào Controller, mọi request đều đi qua 4 lớp bảo vệ chung:
+1. **Bảo mật và ghi log:** Bổ sung header bảo mật, kiểm soát CORS và ghi nhận lịch sử request.
+2. **Kiểm tra dữ liệu:** Chỉ chấp nhận định dạng JSON hợp lệ, tự động loại bỏ hoặc từ chối các trường hợp sai kiểu.
+3. **Giới hạn tần suất:** Kiểm soát số lượng request từ mỗi địa chỉ IP để tránh quá tải hoặc tấn công spam.
+4. **Xác thực và phân quyền:** Kiểm tra tính hợp lệ của token và quyền hạn tương ứng của người dùng.
+
+Các chức năng của Studio backend (đặc tả từng endpoint nằm trong `docs/api-contract.md`):
+
+| Module | Chức năng |
 |---|---|
-| auth | `POST /auth/register · login · refresh · logout`, `GET /auth/me` |
-| projects | `GET/POST /projects`, `GET/PUT/DELETE /projects/:id` |
-| generate | `POST /projects/:id/validate`, `GET /projects/:id/code`, `POST /projects/:id/generate` |
-| users | `GET /users`, `POST /users` (chỉ admin, tạo tài khoản mọi role kể cả admin) |
-| workspaces | `GET/POST /workspaces`, `GET/POST /workspaces/:id/members`, `DELETE …/members/:userId` |
-| grants | `GET/POST /projects/:id/grants`, `DELETE …/grants/:userId`, `GET /projects/:id/audit` |
+| **Xác thực và tài khoản** (`auth`, `users`) | Đăng ký (luôn có vai trò `user`), đăng nhập, đăng xuất. Đăng nhập trả access token và fresh token. Admin xem danh sách, tạo tài khoản và đổi vai trò người khác |
+| **Phân quyền (RBAC)** | Ba vai trò `admin`, `staff`, `user` (`user` chỉ được xem) |
+| **Dự án** (`projects`) | Tạo (admin, staff), xem danh sách có phân trang, xem chi tiết, lưu Project Schema, xóa. Admin thấy mọi dự án, người khác thấy dự án của mình và dự án được chia sẻ. Lưu có kiểm tra phiên bản để phát hiện xung đột khi nhiều người cùng sửa |
+| **Sinh mã** (`generate`) | Kiểm tra đầy đủ Project Schema (báo lỗi và cảnh báo kèm vị trí), xem trước các file sẽ sinh, xuất file ZIP kèm tài khoản admin cho UserApp |
+| **Workspace và chia sẻ** (`workspaces`, `grants`) | Admin tạo không gian làm việc nhóm và quản lý thành viên. Dự án được chia sẻ với quyền xem hoặc sửa (chỉ cấp cho vai trò thấp hơn mình, quyền sửa dành cho staff trở lên), có thể thu hồi; mọi lần cấp và thu hồi được ghi nhật ký |
 
 *Hình 3.2 – Middleware và 3 tầng của Studio backend: `docs/puml/03_backend_modules.puml`*
 
-### 3.3. Cơ sở dữ liệu Studio
-7 bảng: `users`, `refresh_tokens`, `projects` (cột `schema` kiểu JSON + `version`), `workspaces`, `workspace_members`, `project_grants`, `audit_logs`. Bảng `audit_logs` cố ý **không có khóa ngoại** để nhật ký còn nguyên sau khi xóa project hoặc user.
+### 3.3. Studio frontend
+Giao diện Studio chỉ làm việc trên một dữ liệu duy nhất là Project Schema nằm ngay trên trình duyệt: mọi thao tác kéo thả hay chỉnh sửa đều sửa dữ liệu này, bấm Lưu thì gửi lên server. Studio có giao diện sáng và tối. Các chức năng của editor:
 
-*Hình 3.3 – ER: `docs/puml/04_er_studio.puml`*
+| Nhóm | Chức năng |
+|---|---|
+| **Tài khoản và dự án** | Đăng ký, đăng nhập; xem, tạo, mở dự án. Cảnh báo khi rời trang mà chưa lưu |
+| **Dữ liệu và phân quyền UserApp** | Khai báo bảng dữ liệu (entity) và các cột (chữ, số, đúng/sai, ngày, danh sách chọn, tham chiếu) kèm các ràng buộc như bắt buộc, không trùng, chỉ thấy dữ liệu của mình. Khai báo vai trò và chọn quyền thêm, xem, sửa, xóa của từng vai trò trên từng bảng |
+| **Thiết kế giao diện UserApp** | Kéo thả 13 loại component (bảng, form, nút, thẻ thống kê, biểu đồ, lưới...) vào trang, có thể lồng nhau; chỉnh thuộc tính ở bảng Properties; quản lý nhiều trang và đường dẫn |
+| **Workflow** | Vẽ luồng xử lý bằng sơ đồ nút nối nhau (gọi API, chuyển trang, hiện thông báo, điều kiện, xác nhận, biến, chờ, lặp) và gắn vào sự kiện của component hoặc của bảng dữ liệu |
+| **Cấu hình ứng dụng** | Chọn màu nhấn và độ bo góc; cấu hình CORS, giới hạn request, khóa đăng nhập, thời hạn token cho UserApp |
+| **Xem trước và sinh mã** | Xem trước dựng ngay giao diện demo từ Project Schema bằng dữ liệu mẫu và mô phỏng workflow, không cần sinh mã. Tab Generate hiển thị lỗi và cảnh báo, chỉ cho sinh khi schema hợp lệ rồi tải file ZIP; tab Xem code cho xem các file sẽ sinh |
+| **Hợp tác và quản trị** | Quản lý workspace và thành viên; chia sẻ dự án với quyền xem hoặc sửa và xem lịch sử cấp quyền; trang quản lý tài khoản dành cho admin |
 
-### 3.4. Project Schema
-Cấu trúc gồm `meta`, `theme`, `middleware` (tên, version, database), `entities` (field kiểu `string/text/number/boolean/date/enum/ref`), `roles`, `permissions[entity][role]` dạng chuỗi `C?R?U?D?`, `pages` (cây component) và `workflows` (node + cạnh); entity có `hooks`, page có `events.onLoad`.
+*Hình 3.3 – Các khối chính của editor: `docs/puml/10_frontend_editor.puml`*
 
-*Hình 3.4 – Lớp Project Schema: `docs/puml/05_project_schema_class.puml`*
+### 3.4. Cơ sở dữ liệu
+Dữ liệu của Studio được lưu trên PostgreSQL với 7 bảng:
 
-### 3.5. Bộ sinh mã (Generator)
-Pipeline 7 bước: `validate → normalize → buildContext → render → format → pack → zip`. Bước 1 dùng Zod (qua `@codeflow/schema`), bước 4 dùng Handlebars, bước 5 dùng Prettier, bước 7 dùng fflate; bước 2, 3, 6 là TypeScript thuần. Lúc lưu project chỉ kiểm tra mức bản nháp (đúng kiểu, thiếu thông tin vẫn lưu được); lúc Generate mới kiểm tra đầy đủ. `DbProfile` (Strategy + Registry) gói mọi khác biệt giữa PostgreSQL và MySQL (kiểu Prisma, image, healthcheck, driver adapter). Template đặt tên `__entity__` / `__page__` để lặp theo entity/page; file `.hbs` render ra rỗng thì bị bỏ.
+| Bảng | Lưu gì |
+|---|---|
+| `users` | Tài khoản: email, mật khẩu (đã băm) và vai trò |
+| `refresh_tokens` | Sau khi đăng nhập, người dùng nhận access token (15 phút) và refresh token sống lâu hơn (7 ngày). Khi token truy cập hết hạn, trình duyệt gửi token làm mới để lấy cặp mới mà không phải đăng nhập lại |
+| `projects` | Các dự án; mỗi dự án có một cột `schema` chứa Project Schema (xem bên dưới) và số `version` để chống ghi đè |
+| `workspaces` | Nhóm làm việc chung |
+| `workspace_members` | Ai thuộc workspace nào, với vai trò gì |
+| `project_grants` | Quyền chia sẻ dự án cho người khác (xem hoặc sửa) |
+| `audit_logs` | Nhật ký tạo dự án, cấp và thu hồi quyền. Bảng này không nối khóa ngoại với các bảng khác nên vẫn giữ nguyên lịch sử khi dự án hoặc tài khoản liên quan bị xóa |
 
-*Hình 3.5 – Từ Project Schema trong DB đến file ZIP: `docs/puml/06_generator_pipeline.puml`*
+**Project Schema** là file JSON mô tả toàn bộ UserApp cần sinh (dữ liệu, giao diện, quyền, workflow...). Nó được lưu trong cột `schema` của bảng `projects`. Khi kéo thả, Studio sửa file này. Khi Generate, bộ sinh code đọc file này để tạo UserApp.
 
-### 3.6. Từ kéo thả đến lưu DB, và luồng Generate
-Mọi thao tác ở Studio chỉ sửa một JSON (Project Schema) giữ trong kho Zustand; bấm Lưu thì JSON đó (kèm `version`) được gửi lên và lưu vào cột `schema` của bảng `projects`.
+*Hình 3.4 – ER của Studio: `docs/puml/04_er_studio.puml`*
+*Hình 3.5 – Cấu trúc bên trong Project Schema (là dữ liệu JSON nằm trong cột `schema`, không phải các bảng riêng): `docs/puml/05_project_schema_class.puml`*
 
+### 3.5. Chức năng của UserApp
 
-*Hình 3.6 – Sequence Generate: `docs/puml/07_seq_generate.puml`*
+*UserApp* là ứng dụng quản trị hoàn chỉnh được đóng gói sẵn dưới dạng tệp *ZIP* khi xuất dự án. Các chức năng cốt lõi của *UserApp* được tổ chức theo sáu nhóm chính sau đây:
 
-### 3.7. Studio frontend (editor)
-`core/registry` định nghĩa component và node workflow; `core/schema-store` giữ Project Schema bằng Zustand với các hàm thuần (`operations`, `page-operations`, `workflow-operations`) nên dễ kiểm thử; `core/renderer` vẽ Preview và mô phỏng workflow; `features/*` là giao diện (đăng nhập, project, Entity editor, Roles, Generate, Xem code, Workspace, Chia sẻ, Giao diện, Bảo mật, editor, workflow). Studio có giao diện sáng/tối (bảng màu "Ember").
+| Nhóm chức năng | Mô tả chi tiết |
+|---|---|
+| **Giao diện** | Giao diện xây dựng bằng *React* tích hợp điều hướng theo phân quyền, màn hình đăng nhập và đổi mật khẩu; hiển thị đầy đủ các *component* đã thiết kế trên *Studio*; bố cục đáp ứng (*responsive*) theo kích thước màn hình và áp dụng bảng màu theo *theme* đã chọn. |
+| **Quản lý dữ liệu** | Hỗ trợ đầy đủ thao tác thêm, xem, sửa, xóa (*CRUD*) cho từng bảng dữ liệu, đi kèm phân trang, tìm kiếm, sắp xếp và lọc. Hỗ trợ mối quan hệ một-nhiều giữa các bảng (cho phép chọn bản ghi liên quan khi nhập liệu và chặn xóa bản ghi đang có bản ghi con tham chiếu). Thực hiện kiểm tra tính hợp lệ của dữ liệu ở cả phía giao diện (*frontend*) và máy chủ (*backend*). |
+| **Thống kê và biểu đồ** | Cung cấp các thẻ chỉ số tổng hợp (đếm số lượng, tính tổng, trung bình, giá trị nhỏ nhất và lớn nhất) cùng các dạng biểu đồ cột, biểu đồ tròn và biểu đồ đường. |
+| **Luồng công việc (*Workflow*)** | Thực thi trực tiếp các *workflow* đã thiết kế ở *Studio*, có thể kích hoạt từ giao diện (khi nhấp nút hoặc khi mở trang) hoặc tự động chạy ở phía *server* sau các sự kiện tạo, cập nhật hay xóa bản ghi. |
+| **Tài khoản và phân quyền (*RBAC*)** | Hỗ trợ đăng nhập, đăng xuất và đổi mật khẩu. Tài khoản *Admin* có thể tạo người dùng mới, thay đổi vai trò, khóa hoặc mở khóa tài khoản, đồng thời hệ thống luôn đảm bảo duy trì tối thiểu một tài khoản *Admin* đang hoạt động. Mỗi vai trò được cấu hình quyền thêm, xem, sửa, xóa riêng cho từng bảng và hỗ trợ chế độ *"chỉ xem dữ liệu của mình"*; *backend* kiểm soát chặt chẽ truy cập trái quyền, kết hợp giao diện ẩn các thao tác không được phép. |
+| **Triển khai (*Docker*) và *script* tự động hóa** | Cung cấp tệp `docker-compose.yml` điều phối cơ sở dữ liệu (*PostgreSQL* hoặc *MySQL*), dịch vụ *backend* và dịch vụ *frontend*; *backend* tự động khởi tạo lược đồ bảng và tài khoản *Admin* mặc định ở lần chạy đầu tiên, dữ liệu được lưu bền vững qua *docker volume*. Đi kèm bộ *script* `start` (kiểm tra môi trường *Docker*, tự sinh tệp `.env` với khóa bí mật ngẫu nhiên và khởi chạy hệ thống) cùng *script* `stop` (dừng dịch vụ, hỗ trợ tùy chọn xóa sạch dữ liệu), tương thích cả đa nền tảng (`.sh` cho *Linux*, *macOS* và `.ps1`, `.bat` cho *Windows*), kèm tệp `README` hướng dẫn vận hành và danh mục *API*. |
 
-*Hình 3.7 – Các khối chính của editor: `docs/puml/10_frontend_editor.puml`*
+Các cơ chế bảo vệ của UserApp (token, giới hạn request, khóa khi sai mật khẩu, header bảo mật...) được trình bày ở mục 3.7.
 
-### 3.8. Workflow
-Workflow bị ràng buộc là **cây** (đúng một node bắt đầu, không vòng, condition có hai nhánh) nên mỗi node biên dịch thành một khối lệnh nối tiếp, `condition` thành `if/else`, không cần máy trạng thái. Phần nội suy chuỗi, biến và bộ chặn bước nằm ở `workflow-runtime` trong `@codeflow/schema`, dùng chung cho Preview và code sinh ra (có test so khớp hai phía). Workflow gắn vào entity (`hooks`) chạy trên backend của UserApp và chỉ được dùng node `callApi`, `condition`, `setVariable`, `forEach`. Hàm `matches()` của code sinh ra là bản sao của `evaluateCondition` ở Preview, nên cùng workflow cho cùng kết quả ở cả hai nơi.
+### 3.6. Luồng sinh UserApp
+Quá trình biến một bản thiết kế trên trình duyệt thành ứng dụng chạy được diễn ra qua các bước sau:
 
+1. **Thiết kế và lưu nháp:** Mọi thao tác kéo thả trên Studio chỉ cập nhật `Project Schema` ở phía trình duyệt. Khi người dùng lưu, schema được gửi về backend; ở bước này hệ thống cho phép lưu ngay cả khi cấu hình chưa hoàn thiện hết.
+2. **Kiểm tra và sinh mã:** Khi bấm Generate, backend lấy schema từ cơ sở dữ liệu, kiểm tra toàn bộ ràng buộc (tên bảng, đường dẫn, quan hệ, kiểu dữ liệu) rồi đưa qua quy trình sinh mã 7 bước để kết hợp với các bộ template và đóng gói thành file ZIP.
+3. **Chuyển đổi workflow:** Mỗi workflow được mô hình hóa như một cây các bước nối tiếp không vòng lặp (ví dụ: kiểm tra điều kiện, biến đổi hoặc cập nhật dữ liệu tuần tự), do đó có thể biên dịch thẳng thành mã xử lý. Bộ thực thi workflow dùng chung một logic cho cả chế độ Xem trước trên Studio và khi chạy thật trên UserApp.
+4. **Đóng gói UserApp:** File ZIP xuất ra đã tích hợp sẵn `docker-compose.yml` để khởi chạy đồng bộ cả database, backend và frontend. Kiến trúc backend của UserApp cũng tuân theo mô hình 3 tầng và có các lớp middleware bảo vệ tương tự Studio.
 
-### 3.9. UserApp sinh ra
-Ba container: `db` → `backend` (healthcheck `/api/health`) → `frontend` (Nginx proxy `/api/`). Backend chạy `prisma db push` rồi `seed` (tạo admin khi bảng `users` trống, không ghi đè mật khẩu). Backend theo 3 tầng như Studio: Route + Controller → Service (ownerOnly, kiểm tra ref, chạy hook workflow) → Prisma. Thứ tự middleware: header bảo mật → log → CORS (nếu bật) → giới hạn request → đọc JSON; theo từng route: `authenticate` → `authorize` → `validate`; lỗi đi qua `errorHandler`. Khóa đăng nhập chỉ áp cho `/auth/login`.
-
+*Hình 3.6 – Từ Project Schema trong DB đến file ZIP: `docs/puml/06_generator_pipeline.puml`*
+*Hình 3.7 – Sequence Generate: `docs/puml/07_seq_generate.puml`*
 *Hình 3.8 – Triển khai UserApp: `docs/puml/12_generated_app_deployment.puml`*
 *Hình 3.9 – Middleware và 3 tầng của UserApp: `docs/puml/15_userapp_layers.puml`*
 *Hình 3.10 – Một request CRUD của UserApp: `docs/puml/13_seq_userapp_crud.puml`*
 
+### 3.7. An toàn, bảo mật
+
+| Nhóm | Cơ chế bảo vệ |
+|---|---|
+| Xác thực | Mật khẩu người dùng được băm an toàn trước khi lưu trữ. Hệ thống sử dụng access token có thời hạn ngắn kết hợp với refresh token được lưu dạng băm, tự động cấp mới và vô hiệu hóa mã cũ sau mỗi lần gia hạn phiên. |
+| Phân quyền (RBAC) | Áp dụng kiểm soát truy cập theo vai trò (`admin`, `staff`, `user`) và đối chiếu lại quyền hạn trực tiếp với cơ sở dữ liệu ở mỗi request. Khi chia sẻ dự án, người dùng chỉ có thể cấp quyền cho tài khoản có vai trò thấp hơn và quyền chỉnh sửa chỉ áp dụng từ mức `staff` trở lên. |
+| Kiểm tra dữ liệu | Mọi dữ liệu đầu vào đều được xác thực chặt chẽ và tự động loại bỏ các trường không hợp lệ. Các truy vấn cơ sở dữ liệu đều được tham số hóa để phòng tránh SQL injection, đồng thời chặn các tên trường đặc biệt có thể làm sai lệch cấu trúc đối tượng JavaScript (như `__proto__`). |
+| Chống DoS | Giới hạn tần suất request theo địa chỉ IP (áp dụng mức chặt hơn đối với các tác vụ nhạy cảm như đăng nhập và sinh mã). Trên UserApp, tài khoản sẽ tạm thời bị khóa nếu nhập sai mật khẩu quá nhiều lần. |
+| Bảo vệ trình duyệt | Thiết lập các header bảo mật tiêu chuẩn, giới hạn CORS theo tên miền cho phép, ngăn chặn nhúng trang vào iframe và đảm bảo nội dung người dùng nhập luôn được hiển thị dưới dạng văn bản thuần túy để tránh XSS. |
+| An toàn khi sinh mã | Dữ liệu cấu hình từ người dùng được làm sạch trước khi đưa vào mã nguồn sinh ra. Khóa ký token (JWT) và mật khẩu database của UserApp được tạo ngẫu nhiên theo từng lần xuất mã; thông tin tài khoản quản trị của UserApp chỉ đóng gói trong file ZIP chứ không lưu lại trên Studio. |
+
 ---
 
-## 4. Cài đặt
+## 4. Triển khai và kiểm thử
 
-### 4.1. Cấu trúc thư mục
+### 4.1. Công nghệ sử dụng và cấu trúc dự án
+
+**Công nghệ sử dụng**
+
+| Thành phần | Công nghệ |
+|---|---|
+| Studio Frontend | React, Vite |
+| Studio Backend | NestJS, PostgreSQL, Redis |
+| Bộ sinh mã nguồn | Handlebars, Prettier |
+| UserApp sinh ra | Express, React, Nginx, Docker Compose |
+| Kiểm thử | Jest, Vitest |
+
+**Cấu trúc dự án**
+
 ```
-docker-compose.yml            Postgres + Redis cho Studio
-src/schema/                   @codeflow/schema: Zod, TemplateContext, schema mẫu
+docker-compose.yml     Khởi chạy PostgreSQL và Redis cho Studio
+src/schema/            Định nghĩa Project Schema dùng chung cho frontend và backend
 src/backend/
-  prisma/                     schema.prisma + migrations
-  src/common/                 guards, filter, interceptor, middleware, policies
-  src/modules/                auth, users, projects, generate, workspaces, grants, audit
-  src/schema-validator/       validateProject + COMPONENT_REGISTRY
-  src/generator/              pipeline, steps, helpers (jsx, workflow), db-profiles, secrets
-  src/templates/              backend/ · frontend/ · root/  (Handlebars)
-src/frontend/src/
-  app/ · core/{registry,schema-store,renderer} · features/{auth,projects,design,workflow} · shared/
-docs/                         puml (sơ đồ PlantUML), report
+  prisma/              Mô hình dữ liệu của Studio và các file migration
+  src/common/          Các lớp bảo vệ chung (xác thực, phân quyền, rate limit, xử lý lỗi)
+  src/modules/         Các nhóm API của Studio (tài khoản, dự án, sinh mã, chia sẻ)
+  src/schema-validator/ Kiểm tra tính hợp lệ của Project Schema trước khi sinh mã
+  src/generator/       Bộ sinh mã nguồn từ schema và template
+  src/templates/       Mã nguồn mẫu của UserApp (backend, frontend, Docker)
+src/frontend/src/      Giao diện Studio (editor kéo thả, workflow, các màn hình quản lý)
+docs/                  Sơ đồ PlantUML và báo cáo
 ```
 
 ### 4.2. Chạy môi trường phát triển
@@ -165,68 +227,85 @@ pnpm --filter backend start:dev
 pnpm --filter frontend dev
 ```
 
-### 4.3. Điểm kỹ thuật đáng chú ý
-- Prisma 7 bắt buộc driver adapter, nên `DbProfile` có thêm `driver` (import, biểu thức khởi tạo, dependency).
-- MySQL: `string`/`enum` là `VARCHAR(255)` để đặt được unique/index, `text` là `MEDIUMTEXT`; validator cấm `unique` trên field `text`.
-- File template `.tsx` đặt tên `.tsx.hbs`; JSX không được chứa `{{` thô (dùng hằng style) vì Handlebars hiểu là cú pháp.
-- `ref` dùng cột `<tên>Id`, khóa ngoại `onDelete: Restrict`, API trả `<tên>: {id, label}`, xóa bản ghi còn tham chiếu trả 409.
-- Owner-only: `ownerId` do server gán, mọi truy vấn đi qua `ownerScope(user)`, bản ghi của người khác trả 404.
+### 4.3. Triển khai
+Hệ thống hỗ trợ 3 phương thức triển khai (chi tiết được hướng dẫn trong `README.md`):
 
-
-### 4.4. Triển khai
-Studio có 3 cách chạy, hướng dẫn chi tiết trong `README.md`:
-
-| Cách | Dùng khi | File cấu hình |
+| Phương thức | Mục đích sử dụng | File cấu hình |
 |---|---|---|
-| Docker Compose | Chạy nhanh trên máy: Postgres, Redis, backend, frontend | `docker-compose.yml` |
-| Kubernetes (minikube) | Chạy trong cluster cục bộ, build image thẳng trong minikube | `k8s/*.yaml` |
-| Cloud (Render) | Triển khai công khai, tự deploy sau khi CI xanh | `render.yaml` và `.github/workflows/ci.yml` |
+| Docker Compose | Chạy nhanh toàn bộ hệ thống trên máy cá nhân | `docker-compose.yml` |
+| Kubernetes (minikube) | Thử nghiệm triển khai trên cluster cục bộ | `k8s/*.yaml` |
+| Cloud (Render) | Triển khai công khai, tự động cập nhật sau khi CI thành công | `render.yaml` và `.github/workflows/ci.yml` |
 
-Ở cả ba cách, frontend dùng nginx chuyển tiếp `/api/` sang backend nên trình duyệt chỉ gọi một địa chỉ. UserApp sinh ra có `docker-compose.yml` riêng trong file ZIP.
+Địa chỉ bản chạy thử trên cloud: https://codeflow-frontend-gp7q.onrender.com
+
+### 4.4. Hình ảnh minh họa kết quả
+
+Giao diện **Frontend** của cả Studio lẫn UserApp đều được xây dựng bằng React và Vite, hỗ trợ hiển thị linh hoạt (responsive) trên nhiều kích thước màn hình từ máy tính đến điện thoại.
+
+*Hình 4.1 – Giao diện danh sách dự án trên Studio (máy tính và điện thoại)*
+
+| Máy tính | Điện thoại |
+|---|---|
+| ![Studio máy tính](../asset/fe_studio_desktop.png) | ![Studio điện thoại](../asset/fe_studio_mobile.png) |
+
+*Hình 4.2 – Giao diện danh sách dữ liệu trên UserApp (máy tính và điện thoại)*
+
+| Máy tính | Điện thoại |
+|---|---|
+| ![UserApp máy tính](../asset/fe_userapp_desktop.png) | ![UserApp điện thoại](../asset/fe_userapp_mobile.png) |
+
+*Hình 4.3 – Trình thiết kế kéo thả của Studio (tối ưu cho màn hình máy tính)*
+
+![Editor kéo thả](../asset/fe_studio_editor.png)
+
+Phía **Backend** được phát triển trên nền tảng NestJS với các nhóm chức năng đã trình bày ở mục 3.2. Do đặc thù API không có giao diện trực quan và độ dài báo cáo có hạn, nhóm đã viết script kiểm thử (`scripts/demo-api.mjs`) để tự động gọi thử toàn bộ các chức năng — bao gồm cả luồng hợp lệ lẫn các tình huống lỗi (sai mật khẩu, thiếu quyền, dữ liệu không hợp lệ) — và tổng hợp thành bảng kết quả như hình dưới. Chi tiết đặc tả từng endpoint được trình bày trong `docs/api-contract.md`.
+
+*Hình 4.4 – Kết quả chạy script thử toàn bộ chức năng API của Studio*
+
+![Kết quả chạy thử API](../asset/be_api_demo.png)
+
+*Hình 4.5 – Số lượng test của từng nhóm*
+
+![Số lượng test](../asset/test_summary.png)
+
+### 4.5. Kiểm thử tự động và CI trên GitHub
+Quy trình kiểm tra tự động chạy mỗi khi có pull request hoặc push code lên nhánh `main`:
+- **Build, lint và test:** Thực hiện build, kiểm tra cú pháp và chạy test cho cả schema, frontend và backend.
+- **Deploy Render:** Khi push lên `main` và toàn bộ bước kiểm tra đạt yêu cầu, hệ thống tự động gọi Deploy Hook để cập nhật backend và frontend lên Render.
 
 ---
 
-## 5. Kiểm thử
+## 5. Kết luận
 
-### 5.1. Các nhóm test và số liệu
-Số liệu lấy từ lần chạy gần nhất.
+### 5.1. Kết quả đạt được
+Đề tài đã xây dựng hoàn chỉnh hệ thống Codeflow Studio cho phép người dùng đi từ bước thiết kế dữ liệu, kéo thả giao diện và vẽ workflow cho tới khi nhận được một ứng dụng hoàn chỉnh có thể chạy ngay bằng Docker.
 
-| Nhóm | Số test | Phạm vi |
-|---|---|---|
-| Schema | 49 | Kiểm tra cấu trúc Project Schema, luật thuộc tính component, runtime workflow |
-| Studio frontend | 385 | Thiết kế giao diện, vẽ workflow, Xem trước, các thao tác sửa schema |
-| Backend: kiểm tra schema | 97 | Validate dữ liệu đầu vào (tên, route, quan hệ, giới hạn theo DB), cảnh báo cho người dùng |
-| Backend: bộ sinh code | 225 | Sinh đúng code từ schema (pipeline, template, workflow, snapshot) |
-| Backend: Studio API | 42 | Phân quyền, chặn request xấu, cấu hình, bảo vệ API |
-| E2E Studio | 65 | Gọi API Studio thật: đăng nhập, workspace, chia sẻ project, bảo mật |
-| UserApp: build | 4 | Frontend sinh ra cài được và build thành công |
-| UserApp: chạy thật | 68 | Sinh ZIP, chạy bằng Docker trên Postgres và MySQL, kiểm tra đăng nhập, phân quyền, thêm sửa xóa, validate input |
+| Hạng mục | Kết quả chính |
+|---|---|
+| Nền tảng Studio | Hỗ trợ đầy đủ đăng ký, đăng nhập, phân quyền theo vai trò (`admin`, `staff`, `user`); quản lý dự án có kiểm soát xung đột; hỗ trợ workspace, chia sẻ quyền kèm nhật ký theo dõi và giao diện sáng/tối. |
+| Trình thiết kế (Editor) | Cho phép kéo thả 13 loại component (bao gồm container lồng nhau, lưới, thẻ thống kê, biểu đồ); cấu hình nhiều trang; khai báo thực thể và quan hệ; thiết lập phân quyền; vẽ workflow với 8 loại bước; tùy chỉnh giao diện và xem trước bằng dữ liệu mẫu. |
+| Bộ sinh mã nguồn | Kiểm tra lỗi và cảnh báo vị trí cụ thể trước khi sinh mã; hỗ trợ xem trước code; xuất file ZIP ổn định và hỗ trợ cả PostgreSQL lẫn MySQL. |
+| Ứng dụng sinh ra (UserApp) | Đầy đủ chức năng CRUD kèm phân trang, tìm kiếm, sắp xếp, lọc; hỗ trợ quan hệ giữa các bảng, thống kê, biểu đồ, quản lý người dùng và thực thi workflow thực tế. |
+| Bảo mật và phân quyền UserApp | Phân quyền chi tiết theo vai trò và thực thể ở cả backend (trả về lỗi 401/403 nếu gọi API trái phép) lẫn frontend (tự động ẩn các nút không có quyền); tích hợp sẵn các lớp bảo vệ API, giới hạn truy cập và khóa đăng nhập khi sai nhiều lần. |
+| Triển khai | UserApp chạy chỉ với một lệnh Docker Compose; Studio vận hành được trên Docker Compose, Kubernetes (minikube) và cloud (Render). |
 
-Tổng khoảng 935 test.
+### 5.2. Hạn chế
+- Trình thiết kế chưa hỗ trợ tính năng hoàn tác/làm lại (undo/redo).
+- Chưa tích hợp đăng nhập qua tài khoản bên thứ ba (OAuth).
+- Chưa hỗ trợ các tác vụ chạy nền, thông báo thời gian thực hoặc hàng đợi tin nhắn (như Kafka).
+- Các script khởi chạy UserApp trên Windows và macOS (`start.ps1`, `.bat`) chưa được kiểm thử thực tế trên hai hệ điều hành này.
 
-### 5.2. Điểm được kiểm tra kỹ
-- **Bảo mật:** chuỗi độc hại, chỉ thấy bản ghi của mình (owner-only), lỗi 401/403/404, khóa tài khoản, dùng lại refresh token.
-- **Đầu ra ổn định:** cùng một schema luôn sinh ra cùng file (snapshot).
-- **Studio và UserApp chạy giống nhau:** runtime workflow của hai bên được so khớp từng byte.
+### 5.3. Hướng phát triển
+- Bổ sung tính năng undo/redo để nâng cao trải nghiệm thiết kế trên editor.
+- Phát triển thêm các bộ template cho nhiều framework backend/frontend khác nhau.
+- Tích hợp đăng nhập OAuth, hệ thống thông báo và xử lý tác vụ bất đồng bộ qua message queue.
 
-### 5.3. CI trên GitHub
-Chạy khi push lên `main` và với mỗi pull request:
-- **Build, lint, test:** build schema, test schema, lint và test và build frontend, build và test backend.
-- **Deploy Render:** chỉ khi push lên `main` và bước trên xanh; gọi Deploy Hook cho backend và frontend.
-
-CI chưa chạy: E2E Studio, build UserApp, UserApp chạy thật với Docker và lint backend. Các phần này chạy tay trước khi nộp.
-
----
-
-## 6. Kết luận và hướng phát triển
-
-**Kết quả.** Hệ thống cho phép đi từ khai báo dữ liệu, kéo thả giao diện và vẽ workflow tới một UserApp chạy được bằng Docker, có đăng nhập, phân quyền, quan hệ 1-n, lọc, thống kê, hỗ trợ PostgreSQL và MySQL.
-
-**Hạn chế.** Chưa dùng bộ UI Tailwind/Mantine (thay bằng một stylesheet nhỏ); chưa có undo/redo, OAuth, trang Dashboard riêng; script `start.ps1`/`.bat` chưa chạy thử trên Windows; vị trí node workflow không lưu trong schema.
-
-**Hướng phát triển.** Undo/redo cho editor; lưu bố cục node workflow; thêm kiểu quan hệ n-n; bổ sung template cho framework khác; CI chạy bộ e2e trên mọi schema mẫu.
+### 5.4. Đóng góp nổi bật
+1. **Sinh mã nguồn toàn diện từ một bản mô tả duy nhất (`Project Schema`):** Toàn bộ thông tin của ứng dụng (dữ liệu, giao diện, phân quyền, workflow) được gom vào một nơi thay vì lưu rời rạc, nên dễ lưu trữ, chia sẻ và sửa đổi. Từ đó hệ thống sinh ra trọn bộ ứng dụng (frontend, backend và Docker) sẵn sàng khởi chạy bằng một câu lệnh, hỗ trợ cả PostgreSQL lẫn MySQL.
+2. **Trình thiết kế kéo thả kết hợp workflow trực quan:** Cho phép người dùng xây dựng giao diện, thiết lập quan hệ dữ liệu và vẽ luồng xử lý trên cùng một môi trường, và dựng ngay giao diện demo để xem trước kết quả mà không cần sinh code.
+3. **Triển khai linh hoạt trên nhiều môi trường:** Studio có thể được triển khai trên 3 môi trường: Cloud (Render), Docker Compose và Kubernetes.
 
 ---
 
 ## Tài liệu tham khảo
-- NestJS, Prisma, Handlebars, React Flow, dnd-kit, Zustand, Zod, Docker Compose: tài liệu chính thức của từng dự án.
+- Tài liệu chính thức của các công nghệ sử dụng: NestJS, Prisma, Handlebars, React Flow, dnd-kit, Zustand, Zod và Docker Compose.

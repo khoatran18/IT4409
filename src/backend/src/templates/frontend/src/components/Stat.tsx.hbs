@@ -13,7 +13,7 @@ const METRICS = ['count', 'sum', 'avg', 'min', 'max'] as const
 
 const cardStyle: CSSProperties = { border: '1px solid #ddd', borderRadius: 'var(--radius-lg)', padding: 16, minWidth: 160 }
 const labelStyle: CSSProperties = { fontSize: 13, color: '#666' }
-const valueStyle: CSSProperties = { fontSize: 28, fontWeight: 600 }
+const valueStyle: CSSProperties = { fontSize: 28, fontWeight: 600, color: 'var(--accent)' }
 const errorStyle: CSSProperties = { color: '#b91c1c', fontSize: 13 }
 
 /** Thẻ thống kê: gọi `/<entity>/stats` với metric, field và (tùy chọn) một điều kiện lọc. */

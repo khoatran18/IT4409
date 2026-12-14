@@ -62,3 +62,30 @@
   align-items: center;
   gap: 6px;
 }
+
+/* Responsive: nhiều tab thì cuộn ngang thay vì tràn khỏi màn hình */
+@media (max-width: 768px) {
+  .project-page__header {
+    flex-wrap: wrap;
+  }
+
+  .project-page__tabs {
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .project-page__body {
+    padding: 12px;
+  }
+}
+
+/* Editor kéo thả cần chỗ rộng: màn hình hẹp thì cuộn ngang, không ép các cột lại */
+@media (max-width: 1000px) {
+  .project-page__body--flush {
+    overflow-x: auto;
+  }
+
+  .project-page__body--flush > * {
+    min-width: 900px;
+  }
+}

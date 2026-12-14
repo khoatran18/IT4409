@@ -24,7 +24,7 @@ const tableStyle: CSSProperties = { width: '100%', borderCollapse: 'collapse', f
 const cellStyle: CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #ddd', textAlign: 'left' }
 const headStyle: CSSProperties = { ...cellStyle, cursor: 'pointer', userSelect: 'none' }
 const actionsStyle: CSSProperties = { ...cellStyle, display: 'flex', gap: 8 }
-const pagerStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'center' }
+const pagerStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }
 const errorStyle: CSSProperties = { color: '#b91c1c' }
 const filterBarStyle: CSSProperties = { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }
 const filterLabelStyle: CSSProperties = { display: 'grid', gap: 2, fontSize: 13 }
@@ -233,6 +233,7 @@ function EntityTable({ info, columns, filterFields, actions, pageSize, events }:
       )}
       {queryError && <p role="alert" style={errorStyle}>{queryError}</p>}
       {error && <p role="alert" style={errorStyle}>{error}</p>}
+      <div className="table-scroll">
       <table style={tableStyle}>
         <thead>
           <tr>
@@ -271,6 +272,7 @@ function EntityTable({ info, columns, filterFields, actions, pageSize, events }:
           ))}
         </tbody>
       </table>
+      </div>
       {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
       {loading && <p>Đang tải...</p>}
       <div style={pagerStyle}>

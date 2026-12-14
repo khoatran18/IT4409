@@ -1,6 +1,6 @@
 @startuml 05_project_schema_class
 !include _style.iuml
-title Project Schema
+title Cấu trúc của Project Schema (dữ liệu JSON, không phải bảng database)
 hide empty members
 skinparam classAttributeIconSize 0
 

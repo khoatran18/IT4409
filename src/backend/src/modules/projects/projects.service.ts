@@ -21,13 +21,17 @@ import { AuthUser } from '../../common/types';
 import type { Prisma, Project } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { validateDraft } from '../../schema-validator';
+import { AuditService } from '../audit/audit.service';
 
 type ProjectSummary = Omit<Project, 'schema'> & { access: AccessLevel };
 type ProjectWithAccess = Project & { access: AccessLevel };
 
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(
     user: AuthUser,
@@ -66,13 +70,20 @@ export class ProjectsService {
   async create(user: AuthUser, name: string, workspaceId?: string) {
     const schema = parseDraft({ meta: { name } }, true);
     if (workspaceId) await this.assertCanUseWorkspace(user, workspaceId);
-    const project = await this.prisma.project.create({
-      data: {
-        name,
-        ownerId: user.id,
-        workspaceId,
-        schema: schema as unknown as Prisma.InputJsonObject,
-      },
+    const project = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.project.create({
+        data: {
+          name,
+          ownerId: user.id,
+          workspaceId,
+          schema: schema as unknown as Prisma.InputJsonObject,
+        },
+      });
+      await this.audit.record(
+        { action: 'project.create', actorId: user.id, projectId: created.id },
+        tx,
+      );
+      return created;
     });
     return { ...project, access: 'edit' as const };
   }

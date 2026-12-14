@@ -14,7 +14,7 @@ package "Middleware" #FFF8E1 {
 package "3 tầng" #E8F5E9 {
   rectangle "Controller\n<size:11>Nhận HTTP, trả JSON</size>" as L1
   rectangle "Service\n<size:11>Nghiệp vụ: ownerOnly, kiểm tra ref, chạy hook</size>" as L2
-  rectangle "Prisma\n<size:11>Đọc ghi Postgres hoặc MySQL</size>" as L3
+  rectangle "Repository\n<size:11>Truy cập database qua Prisma (Postgres hoặc MySQL)</size>" as L3
 }
 
 database "Postgres hoặc MySQL" as DB #FFF3E0

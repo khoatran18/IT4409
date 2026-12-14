@@ -56,6 +56,24 @@ Lỗi (mọi lỗi cùng một dạng):
 | 500 | `INTERNAL_ERROR` | Lỗi máy chủ, không lộ chi tiết nội bộ |
 | 503 | `SERVICE_UNAVAILABLE` | Redis không kiểm tra được giới hạn (với `login`, `generate`) |
 
+### Các đối tượng trả về
+
+Dạng dữ liệu dưới đây lấy từ phản hồi thật của API (kiểm tra bằng `scripts/demo-api.mjs`). Thời gian ở dạng chuỗi ISO 8601.
+
+| Đối tượng | Các trường |
+|---|---|
+| Tài khoản (`user`) | `id`, `email`, `role` (danh sách `/users` có thêm `createdAt`) |
+| Phiên đăng nhập | `accessToken`, `refreshToken`, `user` |
+| Project | `id`, `name`, `schema`, `version`, `ownerId`, `workspaceId` (hoặc `null`), `createdAt`, `updatedAt`, `access` (`view` hoặc `edit`: quyền thực tế của người gọi) |
+| Project trong danh sách | Như Project nhưng **không có** `schema` |
+| Danh sách phân trang | `{ data: [...], meta: { page, pageSize, total } }` |
+| Workspace | `id`, `name`, `createdBy`, `createdAt` |
+| Thành viên workspace | `userId`, `email`, `role`, `createdAt` |
+| Quyền chia sẻ (grant) | `userId`, `email`, `role`, `level`, `grantedBy`, `createdAt` |
+| Nhật ký (audit) | `id`, `action`, `actorId`, `projectId`, `targetUserId`, `detail` (gồm `level`, `targetEmail`, `previousLevel`), `createdAt` |
+| Kết quả kiểm tra | `{ valid, errors: [...], warnings: [{ path, code, message }] }` |
+| File xem trước | `{ path, content }` |
+
 ### Quy tắc dữ liệu hay gặp
 
 | Trường | Quy tắc |
@@ -104,7 +122,7 @@ Một project lưu **Project Schema** (JSON) mô tả toàn bộ ứng dụng c�
 
 | Method | Đường dẫn | Quyền | Body / Query | Kết quả |
 |---|---|---|---|---|
-| GET | `/projects` | Đã đăng nhập | Query: `page` (≥1, mặc định 1), `pageSize` (1 đến 100, mặc định 10), `workspaceId?` | `200` danh sách project mình xem được, có phân trang |
+| GET | `/projects` | Đã đăng nhập | Query: `page` (≥1, mặc định 1), `pageSize` (1 đến 100, mặc định 10), `workspaceId?` | `200` `{ data: [Project không schema], meta: { page, pageSize, total } }`. Admin thấy tất cả, người khác thấy project của mình và được chia sẻ |
 | POST | `/projects` | `admin`, `staff` | `{ name, workspaceId? }` (`name` có `trim`, không rỗng, tối đa theo giới hạn project) | `201` project mới. Không thuộc workspace → `403` |
 | GET | `/projects/:id` | Có quyền xem | | `200` project kèm schema, `version`, quyền thực tế của mình |
 | PUT | `/projects/:id` | Có quyền sửa | `{ schema, version }` | `200` project đã lưu, `version` tăng 1 |
@@ -116,7 +134,7 @@ Lưu project dùng **khóa lạc quan**: `version` gửi lên phải bằng vers
 
 | Method | Đường dẫn | Quyền | Body | Kết quả |
 |---|---|---|---|---|
-| POST | `/projects/:id/validate` | Có quyền sửa | | `200` kết quả kiểm tra đầy đủ: danh sách lỗi và cảnh báo của schema |
+| POST | `/projects/:id/validate` | Có quyền sửa | | `200` `{ data: { valid, errors, warnings } }`. Schema sai vẫn trả `200` với `valid: false` và danh sách `errors` |
 | GET | `/projects/:id/code` | Có quyền sửa | | `200` `[{ path, content }]` các file sẽ có trong zip (tab "Xem code"). Giới hạn `generate` |
 | POST | `/projects/:id/generate` | Có quyền sửa | `{ adminEmail, adminPassword }` | `200` file zip (`application/zip`, `Content-Disposition: attachment`, `Cache-Control: no-store`). Giới hạn `generate` |
 
@@ -124,7 +142,7 @@ Ghi chú `generate`:
 
 - `adminEmail`, `adminPassword` là tài khoản admin đầu tiên **của app sinh ra**, chỉ đi vào file `.env` trong zip. Không lưu vào Studio.
 - Hai giá trị này không được chứa dấu `'`, dấu `\` hay ký tự điều khiển (tránh làm hỏng `.env`).
-- Schema không đạt kiểm tra đầy đủ → lỗi kèm `details` chỉ rõ từng vị trí sai.
+- Schema không đạt kiểm tra đầy đủ thì không sinh được code; xem lý do bằng `/validate`.
 
 ## 7. Chia sẻ và lịch sử cấp quyền (`/projects/:id`)
 
@@ -168,7 +186,11 @@ Authorization: Bearer eyJ...
 { "error": { "code": "CONFLICT", "message": "Project đã được thay đổi ở nơi khác, hãy tải lại", "details": [] } }
 ```
 
-## 9. Chưa có trong tài liệu này
+## 9. Chạy thử toàn bộ API
+
+`node scripts/demo-api.mjs` gọi lần lượt tất cả endpoint ở trên (cả trường hợp đúng và bị từ chối) và in bảng kết quả. Hiện tại: 37/37 bước đúng như mong đợi.
+
+## 10. Chưa có trong tài liệu này
 
 - Phần mô tả chi tiết từng trường trong `schema` của project (xem Zod trong `src/schema/src`).
 - File OpenAPI/Swagger dạng máy đọc được. Tài liệu này viết tay từ controller, nên khi sửa controller hay DTO cần cập nhật theo.

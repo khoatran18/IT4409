@@ -82,3 +82,33 @@
   align-items: center;
   gap: 6px;
 }
+
+/* Responsive: máy tính bảng và nhỏ hơn */
+@media (max-width: 768px) {
+  .app-layout__header {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 12px;
+  }
+
+  /* Menu xuống dòng riêng, trải hết chiều ngang */
+  .app-layout__nav {
+    order: 3;
+    width: 100%;
+    margin-right: 0;
+    overflow-x: auto;
+  }
+
+  .app-layout__user {
+    margin-left: auto;
+  }
+
+  .app-layout__email {
+    display: none;
+  }
+
+  .app-layout__content {
+    padding: 16px 12px;
+  }
+}

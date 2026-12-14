@@ -2,6 +2,7 @@ import { createEmptyProject } from '@codeflow/schema';
 import { ApiException } from '../../common/filters/all-exceptions.filter';
 import type { AuthUser } from '../../common/types';
 import type { PrismaService } from '../../prisma/prisma.service';
+import type { AuditService } from '../audit/audit.service';
 import { ProjectsService } from './projects.service';
 
 describe('ProjectsService lưu schema', () => {
@@ -17,7 +18,13 @@ describe('ProjectsService lưu schema', () => {
     // Giao diện giao dịch tương tác: chạy hàm với chính đối tượng này như một transaction client
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
   };
-  const projects = new ProjectsService(db as unknown as PrismaService);
+  const record = jest.fn();
+  const projects = new ProjectsService(
+    db as unknown as PrismaService,
+    {
+      record,
+    } as unknown as AuditService,
+  );
 
   beforeEach(() => {
     jest.resetAllMocks();
@@ -40,6 +47,14 @@ describe('ProjectsService lưu schema', () => {
       ],
     };
   }
+
+  it('tạo project thì ghi audit project.create cùng transaction', async () => {
+    await projects.create(user, 'Kho hàng');
+    expect(record).toHaveBeenCalledWith(
+      { action: 'project.create', actorId: user.id, projectId: id },
+      db,
+    );
+  });
 
   it('không ghi khi cấp tiêu đề sai và ghi đúng kiểu số khi sửa', async () => {
     const bad = project('êf');
@@ -116,9 +131,9 @@ describe('ProjectsService lưu schema', () => {
       ownerId: 'someone-else',
       grants: [{ level: 'view' }],
     });
-    await expect(
-      projects.save(user, id, project(2), 1),
-    ).rejects.toMatchObject({ status: 403 });
+    await expect(projects.save(user, id, project(2), 1)).rejects.toMatchObject({
+      status: 403,
+    });
     expect(queryRaw).toHaveBeenCalledTimes(1);
     expect(updateMany).not.toHaveBeenCalled();
   });

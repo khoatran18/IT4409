@@ -4,23 +4,23 @@ title Triển khai UserApp (docker compose up)
 
 actor "Người dùng cuối" as EU
 node "Docker" {
-  node "Frontend\nNginx, cổng 18437" as FEC {
+  node "Frontend" as FEC {
     artifact "Giao diện React đã build" as SPA
   }
-  node "Backend\nNode 22, Express 5, Prisma" as BEC {
+  node "Backend" as BEC {
     component "API + Hook workflow" as API
   }
-  database "DB\nPostgres 16 hoặc MySQL 8\nCó volume lưu dữ liệu" as DB #FFF3E0
+  database "DB\nPostgres 16 hoặc MySQL 8" as DB #FFF3E0
 }
 file ".env\nSecret, tài khoản admin, cổng" as ENV
 
-EU --> FEC : http://localhost:18437
-FEC --> BEC : Chuyển /api/ (cùng một địa chỉ nên không cần CORS)
+EU --> FEC
+FEC --> BEC : Call API
 BEC --> DB : Prisma
 ENV ..> BEC
 ENV ..> DB
 note bottom of DB
   Thứ tự khởi động: DB, rồi Backend, rồi Frontend.
-  Mỗi bước chờ bước trước báo khỏe (healthcheck).
+  Mỗi bước đều chờ healthcheck bước trước.
 end note
 @enduml

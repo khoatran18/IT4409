@@ -20,7 +20,6 @@ model User {
   role          Role              @default(user)
   createdAt     DateTime          @default(now()) @map("created_at")
   updatedAt     DateTime          @updatedAt @map("updated_at")
-  projects      Project[]
   refreshTokens RefreshToken[]
   memberships   WorkspaceMember[]
   grants        ProjectGrant[]    @relation("GrantReceiver")
@@ -28,13 +27,13 @@ model User {
   @@map("users")
 }
 
+/// owner_id không có khóa ngoại: xóa user thì project vẫn còn, người tạo xem trong audit_logs
 model Project {
   id          String         @id @default(uuid())
   name        String
   schema      Json
   version     Int            @default(1)
   ownerId     String         @map("owner_id")
-  owner       User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   workspaceId String?        @map("workspace_id")
   workspace   Workspace?     @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   grants      ProjectGrant[]

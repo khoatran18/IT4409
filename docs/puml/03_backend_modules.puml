@@ -14,7 +14,7 @@ package "Middleware" #FFF8E1 {
 package "3 tầng" #E8F5E9 {
   rectangle "Controller\n<size:11>Nhận HTTP, gọi Service</size>" as L1
   rectangle "Service\n<size:11>Xử lý nghiệp vụ, kiểm tra quyền, transaction</size>" as L2
-  rectangle "Prisma\n<size:11>Đọc ghi Postgres</size>" as L3
+  rectangle "Repository\n<size:11>Truy cập database qua Prisma (Postgres)</size>" as L3
 }
 
 database "Postgres" as DB #FFF3E0

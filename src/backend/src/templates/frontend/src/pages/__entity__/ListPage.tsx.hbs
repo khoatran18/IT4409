@@ -17,12 +17,12 @@ const ENTITY = {{{json entity.name}}}
 const PAGE_SIZE = 10
 
 const pageStyle: CSSProperties = { padding: 24 }
-const barStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }
+const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 16 }
 const tableStyle: CSSProperties = { width: '100%', borderCollapse: 'collapse' }
 const cellStyle: CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #ddd', textAlign: 'left' }
 const sortableStyle: CSSProperties = { ...cellStyle, cursor: 'pointer', userSelect: 'none' }
 const actionsStyle: CSSProperties = { ...cellStyle, display: 'flex', gap: 8 }
-const pagerStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'center', marginTop: 16 }
+const pagerStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 16 }
 
 export default function {{entity.pascal}}List() {
   const { can } = useAuth()
@@ -107,6 +107,7 @@ export default function {{entity.pascal}}List() {
         {can(ENTITY, 'create') && <Link to="/{{entity.pluralKebab}}/new">Thêm mới</Link>}
       </div>
       {error && <p role="alert">{error}</p>}
+      <div className="table-scroll">
       <table style={tableStyle}>
         <thead>
           <tr>
@@ -145,6 +146,7 @@ export default function {{entity.pascal}}List() {
           ))}
         </tbody>
       </table>
+      </div>
       {!loading && rows.length === 0 && !error && <p>Chưa có dữ liệu.</p>}
       {loading && <p>Đang tải...</p>}
       <div style={pagerStyle}>

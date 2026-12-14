@@ -2,7 +2,6 @@
 // Khung chung của app: menu theo quyền, thông báo (toast) của Show message, nút đổi mật khẩu,
 // đăng xuất.
 
-import type { CSSProperties } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { MessageProvider } from '../runtime/PageState'
@@ -35,10 +34,6 @@ const accountMenu: MenuItem[] = [
 
 const menu: MenuItem[] = [...entityMenu, ...pageMenu, ...accountMenu]
 
-const shellStyle: CSSProperties = { display: 'grid', gridTemplateColumns: '220px 1fr', minHeight: '100vh' }
-const sidebarStyle: CSSProperties = { display: 'grid', alignContent: 'start', gap: 8, padding: 16, borderRight: '1px solid #ddd' }
-const headerStyle: CSSProperties = { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, padding: 12, borderBottom: '1px solid #ddd' }
-
 export default function AppLayout() {
   const { user, can, logout } = useAuth()
   const items = menu.filter((item) => {
@@ -48,8 +43,8 @@ export default function AppLayout() {
 
   return (
     <MessageProvider>
-    <div style={shellStyle}>
-      <nav style={sidebarStyle}>
+    <div className="app-shell">
+      <nav className="app-sidebar">
         <strong>{{project.name}}</strong>
         {items.map((item) => (
           <NavLink key={item.route} to={item.route}>
@@ -57,8 +52,8 @@ export default function AppLayout() {
           </NavLink>
         ))}
       </nav>
-      <div>
-        <header style={headerStyle}>
+      <div className="app-main">
+        <header className="app-header">
           <span>{user?.email}</span>
           <button type="button" onClick={logout}>
             Đăng xuất
